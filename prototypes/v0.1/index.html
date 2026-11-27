@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小通宝 FlowPal · 恶性肠梗阻工作台（演示原型）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <span class="brand-name">小通宝 FlowPal</span>
+      <span class="ver-chip" id="verChip">版本 0.1.0-demo</span>
+      <span class="chip chip-demo">合成示例数据</span>
+    </div>
+    <div class="topbar-mid">
+      <span class="status-line" id="statusLine">演示原型 · 未接宿主 · 未过临床审核</span>
+    </div>
+    <div class="topbar-right">
+      <button class="btn btn-sos" id="sosBtn" type="button">立即求助</button>
+      <button class="btn btn-ghost" id="primerBtn" type="button">?</button>
+      <button class="btn btn-ghost ai-chip" id="aiToggle" type="button" aria-expanded="false">
+        AI 对话 <span class="ai-state" id="aiState">关</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidenav" id="sidenav" aria-label="主导航">
+      <div class="nav-group">
+        <button class="nav-item" data-nav="dash" type="button">看板</button>
+      </div>
+      <div class="nav-group">
+        <button class="nav-item nav-sos" data-nav="help" type="button">立即求助</button>
+        <button class="nav-item" data-nav="episode" type="button">梗阻发作</button>
+        <button class="nav-item" data-nav="observe" type="button">居家观察</button>
+        <button class="nav-item" data-nav="intake" type="button">进食与引流</button>
+      </div>
+      <div class="nav-group">
+        <button class="nav-item" data-nav="goals" type="button">照护目标</button>
+        <button class="nav-item" data-nav="chart" type="button">病情一图秀</button>
+        <button class="nav-item" data-nav="trial" type="button">临床研究</button>
+        <button class="nav-item" data-nav="docs" type="button">资料与交接</button>
+      </div>
+      <div class="nav-group nav-group-foot">
+        <button class="nav-item" data-nav="settings" type="button">设置</button>
+      </div>
+    </nav>
+
+    <main class="main" id="main" tabindex="-1"></main>
+
+    <aside class="pane" id="pane" hidden aria-label="AI 对话">
+      <div class="pane-handle" id="paneHandle" title="拖动调整宽度" role="separator" aria-orientation="vertical"></div>
+      <div class="pane-head">
+        <span class="pane-title">AI 对话（演示壳）</span>
+        <button class="pane-close" id="paneClose" type="button" aria-label="收起 AI 对话">✕</button>
+      </div>
+      <div class="pane-body" id="paneBody">
+        <p class="note">演示态：这里只演示「带提示词进输入框、不自动发送」。真实宿主里由右侧原生会话面板承担。</p>
+        <label class="label" for="aiInput">给 AI 的话（草稿，不会自动发送）</label>
+        <textarea class="textarea" id="aiInput" rows="6"></textarea>
+        <div class="pane-actions">
+          <button class="btn btn-primary" id="aiSend" type="button" disabled>发送（演示态禁用）</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="pv" id="pv" hidden role="dialog" aria-modal="true" aria-label="疾病概要">
+    <div class="pv-head">
+      <button class="pv-back" id="pvBack" type="button">← 返回</button>
+      <span class="pv-title" id="pvTitle">疾病概要</span>
+      <button class="pv-close" id="pvClose" type="button" aria-label="关闭">✕</button>
+    </div>
+    <div class="pv-body" id="pvBody"></div>
+  </div>
+
+  <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-label="编辑">
+    <div class="modal-shell">
+      <div class="modal-head">
+        <span class="modal-title" id="modalTitle">编辑</span>
+        <button class="modal-close" id="modalClose" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
