@@ -13,15 +13,16 @@
 | help | 立即求助 | help/signs 求助信号｜help/handoff 急诊交接卡 |
 | episode | 梗阻发作 | episode/list 发作记录｜episode/lane 发作泳道 |
 | observe | 居家观察 | observe/today 今天｜observe/all 全部记录 |
-| intake | 进食与引流 | intake/food 进食饮水｜intake/drain 胃管与引流 |
+| intake | 进食与营养 | intake/food 进食饮水｜intake/weight 体重｜intake/support 营养支持｜intake/drain 胃管与引流 |
+| imaging | 检查与影像 | imaging/ct 腹部 CT｜imaging/all 全部检查 |
+| labs | 炎症指标 | labs/cards 指标卡｜labs/table 全部记录 |
 | goals | 照护目标 | goals/questions 要问的问题｜goals/prefs 我们在意的事 |
-| chart | 病情一图秀 | — |
+| chart | 病情一图秀 | —（序列可勾选） |
 | trial | 临床研究 | trial/profile 基础档案｜trial/check 匹配检查｜trial/result 结果分析 |
 | docs | 资料与交接 | docs/files 资料｜docs/summary 交接摘要 |
-| settings | 设置（顶栏齿轮，非一级导航） | settings/store 配置目录｜settings/subject 档案 |
+| settings | 设置（导航底部） | settings/store 配置目录｜settings/subject 档案 |
 
-- 看板卡片（入口名，逐字）：「立即求助」卡、「今天的观察」卡、「最近一次发作」卡、「复诊要问」卡、「交接摘要」卡、「一图秀」缩略卡。
-- Agent 面板右侧 25–45% 可拖、可隐藏重开、显式新建/复用会话；内容 >1.5 屏开整页（page-view）。
+- 看板卡片（入口名，逐字）：「立即求助」卡、「今天的观察」卡、「最近一次发作」卡、「复诊要问」卡、「检查与影像」卡、「炎症指标」卡、「进食与营养」卡、「交接摘要」卡、「病情一图秀」卡，以及「全部模块」入口网格。
 
 ## 1. 场景路径表（P0 全量，六要素）
 
@@ -34,7 +35,13 @@
 | S5 | 看板「交接摘要」卡 | 「帮我把最近记录整理成摘要」→ 摘要预览（只列事实与来源） | docs/summary「生成」→ 预览 → 复制/导出 | 导出文件 +1（真实格式） | 预览页「回到看板」 | 无记录：空态说明 + 求助入口；导出失败给原因 |
 | S6 | 看板「最近一次发作」卡 | 「这次又出现了，帮我记一下」→ 发作事件候选 → 核对 | episode/list「⋯ 更多」→「手工新建一次发作」 | 发作事件 +1，泳道新增一行 | 二级页返回 | 不覆盖历史发作；更正走新版本 |
 
-覆盖性（IP2）：上表经过的 (view, sub) 已覆盖 help/*、observe/*、intake/drain、goals/questions、docs/summary、episode/list；**未覆盖（待 G1 决定补路径或删页）**：intake/food、goals/prefs、episode/lane、chart、trial/*、docs/files、settings/*。孤儿页当前 = 13（M2 前必须归零）。
+| S7 | 看板「检查与影像」卡 | 「帮我记一份 CT」→ 候选（日期、检查、机构、报告原文、原片存放）→ 核对 | imaging「⋯ 更多」→「记一份检查」≤5 字段 | 检查记录 +1 | 二级页返回 | 只照抄原文；不读片、不判断 |
+| S8 | 看板「炎症指标」卡 | 「帮我抄这次化验」→ 候选（CRP/WBC/ANC/PCT、日期、来源）→ 核对 | labs「＋ 抄一次化验」≤6 字段（数字键盘） | 化验记录 +1；卡片翻面 | 二级页返回 | 未填项保持空，不补 0；换平台拆可比组 |
+| S9 | 看板「进食与营养」卡 | 「帮我记体重/一段营养支持」→ 候选 → 核对 | intake/weight、intake/support 表单 ≤4 字段 | 体重或营养支持 +1 | 二级页返回 | 只记医嘱原文，不给配方与补液建议 |
+| S10 | 看板「全部模块」→ 临床研究 | 「帮我准备要问研究团队的问题」→ 问题候选 | trial 三个子页各自填写 | 问题清单 +n | 二级页返回 | 登记字段符合度 <2 项返回空；不判断能否入组 |
+| S11 | 导航底部「设置」 | — （设置不经 AI 生成） | settings/select-dir、新建档案 | 配置目录与档案 | 二级页返回 | 未接宿主时按钮禁用并说明 |
+
+覆盖性（IP2）：上表 S1–S11 已覆盖全部一级页面与其子页：help/*、observe/*、intake/*、imaging/*、labs/*、goals/*、docs/*、episode/*、trial/*、chart、settings/*。**孤儿页 = 0**（v0.1 原型实测 19 条路由均可打开；12 个导航入口点击实测可跳转）。
 
 ## 2. CRUD 双通道矩阵
 
