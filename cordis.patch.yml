@@ -1,3 +1,5 @@
 - insert:
     - id: malignant-bowel-obstruction-main
       name: "@xyb-community/malignant-bowel-obstruction-workbench"
+      config:
+        root: !!js dshHomePath('malignant-bowel-obstruction')

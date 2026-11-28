@@ -1,7 +1,7 @@
 {
   "name": "@xyb-community/malignant-bowel-obstruction-workbench",
   "version": "0.1.0",
-  "description": "面向中国大陆成人晚期肿瘤患者与照护者的恶性肠梗阻求助识别、居家照护记录与就诊信息整理工具（并发症线 CX-005）",
+  "description": "跨病种并发症线 CX-005 恶性肠梗阻患者与照护者工作台（小通宝 MboPal）：绞窄/腹膜炎急诊红旗求助、排气排便与呕吐腹胀追踪、NG/PEG 胃肠减压引流、奥曲肽/止吐/激素三联打卡、NPO/流质试饮与家庭 TPN、结肠支架 SEMS 通畅观察",
   "private": true,
   "type": "module",
   "main": "./dsh/index.js",
@@ -14,6 +14,9 @@
   "files": [
     "dsh",
     "lib",
+    "public",
+    "schema",
+    "research",
     "assets",
     "cordis.patch.yml",
     "README.md",

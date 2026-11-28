@@ -1,100 +1,123 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+<!doctype html>
+<html lang="zh-CN" data-theme="healing-paper">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小通宝 FlowPal · 恶性肠梗阻工作台（演示原型）</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小通宝 MboPal · 恶性肠梗阻患者与照护者工作台（交互原型 v0.1）</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="page-view.css">
+  <link rel="stylesheet" href="primer.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="app" id="app">
+  <div class="prototype-bar">
+    <span>交互原型 v0.1 · 全部为模拟资料 · 虚构合成示例（0 患者访谈 · 0 临床审核）</span>
+    <span>仅本页演示 · 未接入 DSH/AI</span>
+  </div>
 
-  <header class="topbar">
-    <div class="topbar-left">
-      <span class="brand-mark" aria-hidden="true">◈</span>
-      <span class="brand-name">小通宝 FlowPal</span>
-      <span class="ver-chip" id="verChip">版本 0.1.0-demo</span>
-      <span class="chip chip-demo">合成示例数据</span>
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">通</span>
+        <div>
+          <div class="brand-name">小通宝 MboPal</div>
+          <div class="brand-sub">恶性肠梗阻患者与照护者工作台</div>
+        </div>
+      </div>
+
+      <div class="profile-box">
+        <div class="profile-box-head">
+          <label for="profile-select">当前患者档案</label>
+          <button type="button" class="btn-mini" id="btn-new-profile" data-action="create-subject">＋ 新建档案</button>
+        </div>
+        <select id="profile-select" aria-label="切换患者档案"></select>
+        <div class="profile-meta" id="profile-meta"></div>
+      </div>
+
+      <nav class="nav" id="nav"></nav>
+
+      <div class="side-foot">
+        <div class="disclaimer-box">
+          <strong>绞窄/腹膜炎红旗先急诊 · 决策归医生</strong>
+          <p>小通宝仅整理恶性肠梗阻发作记录、排气排便与呕吐腹胀、NG/PEG 胃肠减压引流、奥曲肽/止吐/激素三联医嘱打卡、NPO/流质试饮与家庭 TPN、结肠支架 SEMS 通畅观察及照护目标问题清单。若出现剧烈持续腹痛、腹部发硬压痛反跳痛、高热寒战或呕吐粪臭样/血性物，请立即拨打 120 急诊；本台不做判断、不给用药或冲管/拔管意见。</p>
+        </div>
+        <div class="ver-row">
+          <b id="app-version">v0.1.0</b><em id="app-build">2026-11-28</em>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace" id="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-only" id="btn-menu" aria-label="打开菜单">☰</button>
+          <div>
+            <h1 class="page-title" id="page-title">看板</h1>
+            <div class="page-sub" id="page-sub">首屏红旗求助与居家观察总览</div>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span class="ver-chip" id="ver-chip">v0.1.0</span>
+          <button type="button" class="pill-btn sos" id="btn-sos" data-action="open-sos" title="零滚动直达紧急求助与空白急诊交接卡">🚨 立即求助</button>
+          <button type="button" class="pill-btn" id="btn-primer" data-primer-open title="恶性肠梗阻科普概要">? 疾病概要</button>
+          <button type="button" class="pill-btn" id="btn-theme">切换主题</button>
+          <button type="button" class="pill-btn" id="btn-font">大字模式</button>
+          <button type="button" class="pill-btn accent" id="agent-toggle">AI 对话（演示）</button>
+        </div>
+      </header>
+
+      <div class="subtabs" id="subtabs" role="tablist"></div>
+
+      <main class="main" id="main" tabindex="-1"></main>
+
+      <footer class="footer">
+        <span>小通宝 MboPal · 恶性肠梗阻患者与照护者工作台（CX-005 · 本机数据不上传）</span>
+        <span>0 患者访谈 · 0 临床审核 · 急诊红旗先求助 · 方案决策归主诊团队</span>
+      </footer>
     </div>
-    <div class="topbar-mid">
-      <span class="status-line" id="statusLine">演示原型 · 未接宿主 · 未过临床审核</span>
-    </div>
-    <div class="topbar-right">
-      <button class="btn btn-sos" id="sosBtn" type="button">立即求助</button>
-      <button class="btn btn-ghost" id="primerBtn" type="button">?</button>
-      <button class="btn btn-ghost ai-chip" id="aiToggle" type="button" aria-expanded="false">
-        AI 对话 <span class="ai-state" id="aiState">关</span>
-      </button>
-    </div>
-  </header>
 
-  <div class="layout">
-    <nav class="sidenav" id="sidenav" aria-label="主导航">
-      <div class="nav-group">
-        <button class="nav-item" data-nav="dash" type="button">看板</button>
-        <button class="nav-item nav-sos" data-nav="help" type="button">立即求助</button>
+    <div class="splitter" id="agent-splitter" role="separator" aria-label="调整 AI 对话宽度"></div>
+    <aside class="agent-pane collapsed" id="agent-pane" aria-label="AI 对话辅助面板">
+      <div class="agent-head">
+        <div>
+          <strong>AI 辅助整理（演示坞）</strong>
+          <small>已开启私密三出口隔离（is_private=1 不进入上下文）</small>
+        </div>
+        <button type="button" class="btn-mini" id="btn-agent-close">收起</button>
       </div>
-      <div class="nav-group">
-        <button class="nav-item" data-nav="episode" type="button">梗阻发作</button>
-        <button class="nav-item" data-nav="observe" type="button">居家观察</button>
-        <button class="nav-item" data-nav="intake" type="button">进食与营养</button>
+      <div class="agent-body" id="agent-body">
+        <div class="agent-msg bot">您好，我是小通宝复诊与交接整理助手。点「送到 AI 整理」按钮会把脱敏后的客观观察事实草稿填入下方输入框（只填不自动发送），私密记录不会进入对话上下文。若出现剧烈持续腹痛、腹部发硬、高热寒战或粪臭样呕吐，请立即拨打 120 急诊。</div>
       </div>
-      <div class="nav-group">
-        <button class="nav-item" data-nav="imaging" type="button">检查与影像</button>
-        <button class="nav-item" data-nav="labs" type="button">炎症指标</button>
-      </div>
-      <div class="nav-group">
-        <button class="nav-item" data-nav="goals" type="button">照护目标</button>
-        <button class="nav-item" data-nav="chart" type="button">病情一图秀</button>
-        <button class="nav-item" data-nav="trial" type="button">临床研究</button>
-        <button class="nav-item" data-nav="docs" type="button">资料与交接</button>
-      </div>
-      <div class="nav-group nav-group-foot">
-        <button class="nav-item" data-nav="settings" type="button">设置</button>
-      </div>
-    </nav>
-
-    <main class="main" id="main" tabindex="-1"></main>
-
-    <aside class="pane" id="pane" hidden aria-label="AI 对话">
-      <div class="pane-handle" id="paneHandle" title="拖动调整宽度" role="separator" aria-orientation="vertical"></div>
-      <div class="pane-head">
-        <span class="pane-title">AI 对话（演示壳）</span>
-        <button class="pane-close" id="paneClose" type="button" aria-label="收起 AI 对话">✕</button>
-      </div>
-      <div class="pane-body" id="paneBody">
-        <p class="note">演示态：这里只演示「带提示词进输入框、不自动发送」。真实宿主里由右侧原生会话面板承担。</p>
-        <label class="label" for="aiInput">给 AI 的话（草稿，不会自动发送）</label>
-        <textarea class="textarea" id="aiInput" rows="6"></textarea>
-        <div class="pane-actions">
-          <button class="btn btn-primary" id="aiSend" type="button" disabled>发送（演示态禁用）</button>
+      <div class="agent-foot">
+        <textarea id="agent-input" rows="3" placeholder="在这里编辑要问肿瘤内科/胃肠外科/消化内镜或姑息团队的客观问题…"></textarea>
+        <div class="agent-foot-actions">
+          <button type="button" class="btn-primary" id="btn-agent-send">发送（演示）</button>
         </div>
       </div>
     </aside>
   </div>
 
-  <div class="pv" id="pv" hidden role="dialog" aria-modal="true" aria-label="疾病概要">
-    <div class="pv-head">
-      <button class="pv-back" id="pvBack" type="button">← 返回</button>
-      <span class="pv-title" id="pvTitle">疾病概要</span>
-      <button class="pv-close" id="pvClose" type="button" aria-label="关闭">✕</button>
-    </div>
-    <div class="pv-body" id="pvBody"></div>
-  </div>
-
-  <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-label="编辑">
-    <div class="modal-shell">
-      <div class="modal-head">
-        <span class="modal-title" id="modalTitle">编辑</span>
-        <button class="modal-close" id="modalClose" type="button" aria-label="关闭">✕</button>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form method="dialog" id="dialog-form">
+      <div class="dialog-head">
+        <h3 id="dialog-title">登记</h3>
+        <button type="button" class="icon-btn" id="dialog-close" aria-label="关闭">✕</button>
       </div>
-      <div class="modal-body" id="modalBody"></div>
-      <div class="modal-foot" id="modalFoot"></div>
-    </div>
-  </div>
+      <div class="dialog-body" id="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" class="btn-ghost" id="dialog-cancel">取消</button>
+        <button type="submit" class="btn-primary" id="dialog-submit">保存</button>
+      </div>
+    </form>
+  </dialog>
 
-  <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-</div>
-<script src="app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="demo-data.js"></script>
+  <script src="primer-data.js"></script>
+  <script src="primer.js"></script>
+  <script src="page-view.js"></script>
+  <script src="trial-match.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

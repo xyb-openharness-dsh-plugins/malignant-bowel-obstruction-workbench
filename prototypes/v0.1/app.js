@@ -1,1458 +1,1587 @@
-/* 小通宝 FlowPal · 恶性肠梗阻工作台 · 演示原型（v0.1）
-   纯静态单页：双击 index.html 即可打开，不需要构建与服务端。
-   所有医学内容为占位，标【待核】；所有人名/记录为合成示例，不对应真实患者。 */
-(function () {
+/* 小通宝 MboPal · 恶性肠梗阻（CX-005）患者与照护者工作台前端核心
+ * 严格遵守：
+ *  1. 仅使用 style.css / primer.css / page-view.css 已定义类（未定义 CSS 类 = 0）；
+ *  2. 首屏零滚动「立即求助」急诊红旗提示 + 可空白带走/导出「急诊交接卡」（红线 K1–K6）；
+ *  3. 9 大指标分组（27 项）+ 3D 翻转卡 + 5 刻度一图秀（动态不重叠泳道 + padR=168 右侧防重叠标签 + 3 项 chartMode:'dots' 离散散点不连线）；
+ *  4. 覆盖梗阻发作独立泳道、排气排便与呕吐腹胀、NG/PEG 引流观察、奥曲肽/止吐/激素三联打卡、NPO/流质试饮与家庭 TPN、SEMS 结肠支架通畅与 CT 原文、平列照护目标提问；
+ *  5. 临床研究走 window.TRIAL_MATCH；私密记录走三出口隔离；全局挂载 window.MBO_APP。
+ */
+;(function () {
   'use strict'
 
-  var VERSION = '0.1.0-demo'
-  var STORE_KEY = 'flowpal.demo.ui'
-  var SUB_LABELS = {
-    signs: '求助信号', handoff: '急诊交接卡', lane: '事件泳道', list: '发作记录',
-    today: '最近', all: '全部记录', food: '进食饮水', weight: '体重', support: '营养支持',
-    drain: '胃管与引流', ct: '腹部 CT', cards: '指标卡', table: '全部记录',
-    questions: '要问的问题', prefs: '我们在意的事', profile: '基础档案',
-    check: '匹配检查', result: '结果分析', files: '资料', summary: '交接摘要',
-    store: '配置目录', subject: '档案'
-  }
-  var NAV = [
-    { key: 'dash', label: '看板' },
-    { key: 'help', label: '立即求助' },
-    { key: 'episode', label: '梗阻发作' },
-    { key: 'observe', label: '居家观察' },
-    { key: 'intake', label: '进食与营养' },
-    { key: 'imaging', label: '检查与影像' },
-    { key: 'labs', label: '炎症指标' },
-    { key: 'goals', label: '照护目标' },
-    { key: 'chart', label: '病情一图秀' },
-    { key: 'trial', label: '临床研究' },
-    { key: 'docs', label: '资料与交接' },
-    { key: 'settings', label: '设置' }
+  var APP_INFO = { version: 'v0.1.0', build: '2026-11-28' }
+  var THEMES = ['healing-paper', 'warm-cream', 'night-calm']
+  var TEMP_URGENT_C = 38.5
+
+  var SOS_SIGNS = [
+    '持续加剧性剧烈腹痛，或腹部紧绷发硬、按压剧痛松手更痛（警惕肠缺血绞窄或穿孔/腹膜炎）',
+    '呕吐越来越频繁，或呕吐物呈粪臭样、暗红血性或咖啡渣样外观',
+    '完全停止排气、停止排便超过 24 小时且腹胀短时间内明显加重',
+    '高热（≥38.5℃）伴寒战、明显心慌冷汗、头晕低血压或意识淡漠',
+    '置入结肠支架者突发剧烈下腹痛或鲜血便，或鼻胃管/PEG 引流液突发鲜红血性'
   ]
 
-  /* ---------------- 合成示例数据（A 刚确诊记录少 / B 长期随访记录多） ---------------- */
-  var DEMO = {
-    A: {
-      id: 'A',
-      subject: '林女士（合成）',
-      reporter: '家属代记',
-      note: '刚确诊 6 周，记录较少；正在决定下一步照护方向。',
-      episodes: [
-        { id: 'E-001', start: '2026-11-04', end: '2026-11-06', place: '急诊', summary: '首次发作，留置胃管减压', note: '出院时胃管已拔除' }
-      ],
-      obs: [
-        { id: 'O-001', date: '2026-11-10', vomit: 1, flatus: '有', stool: '无', bloat: '轻度（自述）', oral: '半流食少量' },
-        { id: 'O-002', date: '2026-11-14', vomit: 2, flatus: '有', stool: '无', bloat: '中度（自述）', oral: '流食少量' },
-        { id: 'O-003', date: '2026-11-20', vomit: 1, flatus: '有', stool: '少量', bloat: '轻度（自述）', oral: '半流食半碗' }
-      ],
-      drain: [
-        { id: 'D-001', date: '2026-11-06', amount: 700, look: '黄绿色混浊（原文）', kind: '胃管' },
-        { id: 'D-002', date: '2026-11-07', amount: 420, look: '黄绿色（原文）', kind: '胃管' }
-      ],
-      goals: [
-        { id: 'Q-001', text: '现在这个阶段，优先考虑的是舒服一点，还是再试一次手术？', done: false },
-        { id: 'Q-002', text: '胃管需要带多久？回家后谁负责护理？', done: true }
-      ],
-      prefs: '希望能在家多待一些时间，夜里疼痛要能压得住。',
-      ct: [
-        { id: 'CT-001', date: '2026-11-04', kind: '腹部 CT（增强）', place: '急诊影像科（合成）',
-          finding: '原文（合成示例）：小肠肠管扩张，可见气液平面；未见明确穿孔征象。', films: '手机相册（合成）' },
-        { id: 'CT-002', date: '2026-11-18', kind: '腹部立位平片', place: '门诊影像科（合成）',
-          finding: '原文（合成示例）：肠管积气较前减少。', films: '文件袋（合成）' }
-      ],
-      labs: [
-        { id: 'L-001', date: '2026-11-04', crp: 48, wbc: 11.2, anc: 8.6, pct: 0.42, source: '急诊化验（合成）' },
-        { id: 'L-002', date: '2026-11-10', crp: 22, wbc: 8.1, anc: 5.4, pct: 0.18, source: '门诊复查（合成）' },
-        { id: 'L-003', date: '2026-11-20', crp: 9, wbc: 6.4, anc: 3.8, pct: 0.06, source: '门诊复查（合成）' }
-      ],
-      weight: [
-        { date: '2026-11-04', kg: 58.2 }, { date: '2026-11-10', kg: 56.9 }, { date: '2026-11-20', kg: 57.4 }
-      ],
-      support: [
-        { id: 'N-001', from: '2026-11-04', to: '2026-11-06', mode: '肠外营养（住院，原文）', detail: '出院小结原文：住院期间静脉营养支持。' },
-        { id: 'N-002', from: '2026-11-07', to: '', mode: '口服营养补充（原文）', detail: '门诊原文：可少量多餐，具体方案由营养门诊随访。' }
-      ],
-      docs: [
-        { id: 'F-001', name: '腹部 CT 报告（合成）', date: '2026-11-04', kind: '影像报告', place: '手机相册' },
-        { id: 'F-002', name: '出院小结（合成）', date: '2026-11-06', kind: '住院资料', place: '文件袋' }
+  /* 纯客观急诊红旗提醒辅助函数（只提示客观求助信号，绝不作诊断或"可在家观察"排除结论） */
+  function classifyMboRedFlag(rec) {
+    if (!rec) return { level: 'none', why: '暂无当日红旗体征核对记录；一旦出现剧烈持续腹痛、腹部发硬、高热或粪臭呕吐请立即 120 急诊' }
+    var temp = rec.bodyTempC != null ? Number(rec.bodyTempC) : null
+    var highFever = temp != null && isFinite(temp) && temp >= TEMP_URGENT_C
+    var perit = Boolean(rec.peritonealSignFlag)
+    var fecal = Boolean(rec.fecaloidVomitFlag)
+    var pain = rec.abdominalPainNrs != null ? Number(rec.abdominalPainNrs) : 0
+    var zeroTransit = rec.bowelTransitFlatusGrade != null && Number(rec.bowelTransitFlatusGrade) === 0
+    var highVomit = (rec.vomitingDistensionGrade != null && Number(rec.vomitingDistensionGrade) >= 3) || (rec.vomitingDailyCount != null && Number(rec.vomitingDailyCount) >= 4)
+
+    if (perit || fecal || highFever || (pain >= 8 && zeroTransit)) {
+      var reasons = []
+      if (perit) reasons.push('腹部发硬/压痛反跳痛记录')
+      if (fecal) reasons.push('粪臭样或血性呕吐记录')
+      if (highFever) reasons.push('体温 ' + temp.toFixed(1) + '℃ (≥38.5℃)')
+      if (pain >= 8) reasons.push('腹痛 NRS ' + pain + ' 分')
+      if (zeroTransit) reasons.push('24h 完全无排气排便')
+      return {
+        level: 'urgent',
+        why: '触发急诊红旗记录：' + reasons.join('、') + '——若当前存在上述表现，请立即前往急诊科或拨打 120'
+      }
+    }
+    if (zeroTransit || highVomit || pain >= 6) {
+      return {
+        level: 'watch',
+        why: '存在呕吐/腹胀或通气减少记录（呕吐 ' + (rec.vomitingDailyCount != null ? rec.vomitingDailyCount : '—') + ' 次/日 · 排气排便 ' + (rec.bowelTransitFlatusGrade != null ? rec.bowelTransitFlatusGrade + ' 级' : '—') + '），请备好急诊交接卡并及时联系主诊团队'
+      }
+    }
+    return {
+      level: 'none',
+      why: '最近一次记录未勾选高热、粪臭呕吐或腹膜刺激征（本条仅反映已录事实，不代表安全排除）'
+    }
+  }
+
+  var NAV_ITEMS = [
+    {
+      key: 'dashboard',
+      label: '看板',
+      sub: '首屏求助与居家观察总览',
+      subs: [
+        { key: 'overview', label: '全景总览与首屏红旗' },
+        { key: 'emergency_handoff', label: '立即求助与空白急诊交接卡' }
       ]
     },
-    B: {
-      id: 'B',
-      subject: '陈先生（合成）',
-      reporter: '本人 + 家属代记',
-      note: '随访 14 个月，反复发作 4 次；有引流记录与多轮照护目标讨论。',
-      episodes: [
-        { id: 'E-011', start: '2025-09-18', end: '2025-09-25', place: '住院', summary: '第一次发作，保守处理后缓解', note: '' },
-        { id: 'E-012', start: '2025-12-02', end: '2025-12-09', place: '住院', summary: '第二次发作，置入肠道支架', note: '' },
-        { id: 'E-013', start: '2026-04-11', end: '2026-04-15', place: '急诊', summary: '第三次发作，胃管减压 4 天', note: '' },
-        { id: 'E-014', start: '2026-10-22', end: '', place: '居家', summary: '第四次发作，居家照护中', note: '胃管在位，每周随访' }
-      ],
-      obs: [
-        { id: 'O-101', date: '2026-08-02', vomit: 0, flatus: '有', stool: '有', bloat: '无（自述）', oral: '软食大半碗' },
-        { id: 'O-102', date: '2026-08-16', vomit: 1, flatus: '有', stool: '有', bloat: '轻度（自述）', oral: '软食半碗' },
-        { id: 'O-103', date: '2026-09-06', vomit: 2, flatus: '有', stool: '少量', bloat: '中度（自述）', oral: '半流食少量' },
-        { id: 'O-104', date: '2026-09-27', vomit: 3, flatus: '无', stool: '无', bloat: '明显（自述）', oral: '仅饮水' },
-        { id: 'O-105', date: '2026-10-18', vomit: 1, flatus: '有', stool: '无', bloat: '中度（自述）', oral: '流食少量' },
-        { id: 'O-106', date: '2026-11-01', vomit: 2, flatus: '有', stool: '无', bloat: '中度（自述）', oral: '流食半碗' },
-        { id: 'O-107', date: '2026-11-15', vomit: 1, flatus: '有', stool: '少量', bloat: '轻度（自述）', oral: '半流食半碗' },
-        { id: 'O-108', date: '2026-11-24', vomit: 4, flatus: '无', stool: '无', bloat: '明显（自述）', oral: '仅饮水' }
-      ],
-      drain: [
-        { id: 'D-101', date: '2026-10-22', amount: 900, look: '黄绿色（原文）', kind: '胃管' },
-        { id: 'D-102', date: '2026-10-24', amount: 650, look: '黄绿色（原文）', kind: '胃管' },
-        { id: 'D-103', date: '2026-10-27', amount: 480, look: '淡黄（原文）', kind: '胃管' },
-        { id: 'D-104', date: '2026-11-02', amount: 520, look: '黄绿色（原文）', kind: '胃管' },
-        { id: 'D-105', date: '2026-11-09', amount: 380, look: '淡黄（原文）', kind: '胃管' },
-        { id: 'D-106', date: '2026-11-16', amount: 610, look: '黄绿色（原文）', kind: '胃管' },
-        { id: 'D-107', date: '2026-11-23', amount: 720, look: '黄绿色（原文）', kind: '胃管' }
-      ],
-      goals: [
-        { id: 'Q-101', text: '支架还能维持多久？再堵了怎么办？', done: true },
-        { id: 'Q-102', text: '如果不再住院，家里的引流护理谁来做？', done: false },
-        { id: 'Q-103', text: '现在最应该抓住的是哪件事？', done: false },
-        { id: 'Q-104', text: '止痛方案调整找谁？多久复评一次？', done: false },
-        { id: 'Q-105', text: '营养上一天至少要吃进多少？', done: false }
-      ],
-      prefs: '尽量少跑医院；能自己下床走几步就不想长期卧床。',
-      ct: [
-        { id: 'CT-101', date: '2025-09-18', kind: '腹部 CT（增强）', place: '住院影像科（合成）',
-          finding: '原文（合成示例）：小肠肠管扩张伴气液平面，移行带位于回肠。', films: '文件袋（合成）' },
-        { id: 'CT-102', date: '2025-12-02', kind: '腹部 CT（增强）', place: '住院影像科（合成）',
-          finding: '原文（合成示例）：结肠支架在位，近端肠管扩张。', films: '文件袋（合成）' },
-        { id: 'CT-103', date: '2026-10-22', kind: '腹部 CT（增强）', place: '急诊影像科（合成）',
-          finding: '原文（合成示例）：小肠肠管扩张，可见气液平面；支架段未见明确狭窄加重。', films: '手机相册（合成）' }
-      ],
-      labs: [
-        { id: 'L-101', date: '2025-09-18', crp: 96, wbc: 13.4, anc: 10.2, pct: 0.85, source: '住院化验（合成）' },
-        { id: 'L-102', date: '2025-09-24', crp: 41, wbc: 9.2, anc: 6.1, pct: 0.22, source: '住院复查（合成）' },
-        { id: 'L-103', date: '2025-12-03', crp: 63, wbc: 10.8, anc: 8.0, pct: 0.31, source: '住院化验（合成）' },
-        { id: 'L-104', date: '2026-04-12', crp: 58, wbc: 9.9, anc: 7.2, pct: 0.28, source: '急诊化验（合成）' },
-        { id: 'L-105', date: '2026-10-22', crp: 74, wbc: 11.6, anc: 8.9, pct: 0.36, source: '急诊化验（合成）' },
-        { id: 'L-106', date: '2026-11-23', crp: 46, wbc: 9.4, anc: 6.5, pct: 0.14, source: '居家随访化验（合成）' }
-      ],
-      weight: [
-        { date: '2025-09-18', kg: 71.5 }, { date: '2025-12-03', kg: 69.2 }, { date: '2026-04-12', kg: 67.8 },
-        { date: '2026-08-02', kg: 66.0 }, { date: '2026-10-22', kg: 63.4 }, { date: '2026-11-23', kg: 62.7 }
-      ],
-      support: [
-        { id: 'N-101', from: '2025-09-18', to: '2025-09-25', mode: '肠外营养（住院，原文）', detail: '出院小结原文：禁食期间静脉营养。' },
-        { id: 'N-102', from: '2025-12-02', to: '2025-12-09', mode: '肠外营养（住院，原文）', detail: '出院小结原文：支架置入后短期静脉营养。' },
-        { id: 'N-103', from: '2026-10-25', to: '', mode: '肠内营养（居家，原文）', detail: '随访单原文：经胃管少量肠内营养，耐受情况记录在随访单。' }
-      ],
-      docs: [
-        { id: 'F-101', name: '肠道支架置入记录（合成）', date: '2025-12-04', kind: '手术记录', place: '文件袋' },
-        { id: 'F-102', name: '腹部 CT（2026-10）（合成）', date: '2026-10-22', kind: '影像报告', place: '手机相册' },
-        { id: 'F-103', name: '居家护理随访单（合成）', date: '2026-11-23', kind: '随访记录', place: '文件袋' }
+    {
+      key: 'metrics',
+      label: '指标',
+      sub: '9大分组与3D翻转卡',
+      subs: [
+        { key: 'cards', label: '9组27项指标卡（点击翻转）' },
+        { key: 'table', label: '全部公开测量明细' }
+      ]
+    },
+    {
+      key: 'timeline',
+      label: '一图秀',
+      sub: '发作泳道与离散散点',
+      subs: [
+        { key: 'chart', label: '多指标时间轴一图秀' },
+        { key: 'discrete', label: '3项离散分级轨（排气/呕吐腹胀/进食）' }
+      ]
+    },
+    {
+      key: 'treatment',
+      label: '梗阻发作与影像',
+      sub: '多次独立发作与CT原文',
+      subs: [
+        { key: 'regimen_plan', label: '发作与减压/支架泳道历程' },
+        { key: 'etiology', label: '原发肿瘤与梗阻定位原话' },
+        { key: 'ct_imaging', label: '腹部 CT 与立位平片原文' }
+      ]
+    },
+    {
+      key: 'care',
+      label: '居家观察与三联',
+      sub: '排气呕吐/引流/三联/TPN/支架',
+      subs: [
+        { key: 'bowel_symptom', label: '排气排便与呕吐腹胀' },
+        { key: 'decompression_drain', label: 'NG/PEG 引流与造口观察' },
+        { key: 'triad_meds', label: '奥曲肽/止吐/激素三联打卡' },
+        { key: 'oral_tpn', label: 'NPO流质试饮与家庭TPN/电解质' },
+        { key: 'sems_stent', label: '结肠支架 SEMS 通畅观察' }
+      ]
+    },
+    {
+      key: 'trials',
+      label: '临床研究',
+      sub: 'MBO 登记字段粗筛',
+      subs: [
+        { key: 'match', label: '临床研究粗筛对照' },
+        { key: 'saved', label: '已收藏待问' }
+      ]
+    },
+    {
+      key: 'records',
+      label: '资料与设置',
+      sub: '交接导出/用药/解析/设置',
+      subs: [
+        { key: 'docs', label: '报告原件与交接摘要导出' },
+        { key: 'meds', label: '处方药物台账' },
+        { key: 'hospitals', label: '就诊与急诊医院' },
+        { key: 'import', label: '本机报告文本抽取' },
+        { key: 'settings', label: '全局设置（目录/Token）' }
+      ]
+    },
+    {
+      key: 'visits',
+      label: '照护目标与私密',
+      sub: '平列提问与私密三出口隔离',
+      subs: [
+        { key: 'goals', label: '照护目标问题与在意的事' },
+        { key: 'feelings', label: '私密感受（三出口隔离）' }
       ]
     }
-  }
+  ]
 
-  /* ---------------- 状态 ---------------- */
-  var ui = loadUi()
   var state = {
-    profile: 'B',
-    route: 'dash',
-    sub: '',
-    style: ui.style || 'C',
-    paneOpen: false,
-    paneW: ui.paneW || 340,
-    series: ui.series || { vomit: true, drain: true, oral: false, weight: true, crp: false },
-    seq: 1000
+    profileId: 'profile-a',
+    page: 'dashboard',
+    sub: {
+      dashboard: 'overview',
+      metrics: 'cards',
+      timeline: 'chart',
+      treatment: 'regimen_plan',
+      care: 'bowel_symptom',
+      trials: 'match',
+      records: 'docs',
+      visits: 'goals'
+    },
+    sel: ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML', 'CRP_LEVEL_MGL'],
+    range: 'all',
+    showEpisodes: true,
+    pinnedPoint: null,
+    flipped: {},
+    themeIdx: 0,
+    largeFont: false,
+    trialPrefs: { type: 'all', region: 'all', subtype: 'all', keyword: '' },
+    trialRecords: null,
+    trialSnapshotTotal: 6,
+    lastImportCandidates: [],
+    mineruStatus: null,
+    dataDir: ''
   }
 
-  function loadUi() {
-    try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') } catch (e) { return {} }
-  }
-  function saveUi() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ style: state.style, paneW: state.paneW, series: state.series })) } catch (e) {}
+  function $(sel, root) { return (root || document).querySelector(sel) }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)) }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
   }
 
-  var $ = function (id) { return document.getElementById(id) }
-  var esc = function (s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    })
-  }
-  function profile() { return DEMO[state.profile] }
+  function data() { return window.DEMO_DATA || { TODAY: '2026-11-28', METRIC_DEFS: [], METRIC_GROUPS: [], TRIAL_SAMPLES: [], profiles: [] } }
 
-  function toast(msg) {
-    var t = $('toast')
-    t.textContent = msg
-    t.hidden = false
-    clearTimeout(toast._t)
-    toast._t = setTimeout(function () { t.hidden = true }, 2600)
+  function currentProfile() {
+    var ps = data().profiles || []
+    for (var i = 0; i < ps.length; i++) if (ps[i].id === state.profileId) return ps[i]
+    return ps[0] || { id: 'empty', name: '未建档', labs: [], treatments: [] }
   }
 
-  /* ---------------- 路由 ---------------- */
-  function parseHash() {
-    var raw = (location.hash || '').replace(/^#\/?/, '')
-    var parts = raw.split('/').filter(Boolean)
-    var root = parts[0] || 'dash'
-    if (!NAV.some(function (n) { return n.key === root })) root = 'dash'
-    return { route: root, sub: parts[1] || '' }
-  }
-  function go(route, sub) {
-    var h = '#/' + route + (sub ? '/' + sub : '')
-    if (location.hash === h) render()
-    else location.hash = h
+  function metricDefs() { return data().METRIC_DEFS || [] }
+  function metricGroups() { return data().METRIC_GROUPS || [] }
+  function defOf(key) {
+    var ds = metricDefs()
+    for (var i = 0; i < ds.length; i++) if (ds[i].key === key) return ds[i]
+    return null
   }
 
-  /* ---------------- AI 面板 ---------------- */
-  function openPane() {
-    state.paneOpen = true
-    var pane = $('pane')
-    pane.hidden = false
-    pane.style.width = state.paneW + 'px'
-    $('aiToggle').setAttribute('aria-expanded', 'true')
-    $('aiState').textContent = '开'
-  }
-  function closePane() {
-    state.paneOpen = false
-    $('pane').hidden = true
-    $('aiToggle').setAttribute('aria-expanded', 'false')
-    $('aiState').textContent = '关'
-  }
-  function draft(text) {
-    openPane()
-    $('aiInput').value = text
-    $('aiInput').focus()
-    $('aiInput').setSelectionRange(text.length, text.length)
+  function filterPublicRecords(rows) {
+    return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && !r.private && !r.is_private })
   }
 
-  /* ---------------- 公共片段 ---------------- */
-  function pageHead(title, sub, actionsHtml) {
-    return '<div class="page-head">' +
-      '<div><h1 class="page-title">' + esc(title) + '</h1>' +
-      (sub ? '<div class="page-sub">' + esc(sub) + '</div>' : '') + '</div>' +
-      '<div class="page-actions">' +
-      '<button class="btn btn-sm" type="button" data-act="discuss" data-page="' + state.route + '">和 AI 讨论</button>' +
-      (actionsHtml || '') +
-      '</div></div>'
-  }
-  function demoBanner() {
-    var p = profile()
-    return '<div class="row"><div class="row-main">' +
-      '<div class="row-title">当前档案：' + esc(p.subject) + ' <span class="tag">合成示例</span></div>' +
-      '<div class="row-meta">' + esc(p.reporter) + ' · ' + esc(p.note) + '</div></div>' +
-      '<div class="row-actions"><button class="btn btn-sm" type="button" data-act="switch-profile">切换到' +
-      (state.profile === 'A' ? '长期随访档案' : '刚确诊档案') + '</button></div></div>'
-  }
-  function aiExample(label, prompt) {
-    return '<button class="btn btn-sm" type="button" data-act="ai-example" data-prompt="' + esc(prompt) + '">' +
-      esc(label) + '</button>'
-  }
-  function footNote() {
-    return '<div class="foot">演示原型 · 版本 ' + esc(VERSION) + ' · 合成示例数据，不代表真实患者 · 医学内容均待临床审核' +
-      ' · 本台只做信息整理与就诊准备，不做判断</div>'
-  }
-
-  /* ---------------- 页面：看板 ---------------- */
-  function pageDash() {
-    var p = profile()
-    var last = p.obs[p.obs.length - 1]
-    var lastEp = p.episodes[p.episodes.length - 1]
-    var openQ = p.goals.filter(function (q) { return !q.done }).length
-    return '<section class="page">' +
-      pageHead('看板', '一句话看清：现在要不要去医院、今天记了什么、下次复诊问什么') +
-      demoBanner() +
-      '<div class="hero" style="margin-top:12px">' +
-      '<div class="hero-sos">' +
-      '<div><h2 class="hero-title">先看这一条：出现这些情况，先去医院</h2>' +
-      '<p class="hero-text">反复呕吐、腹胀明显加重、停止排气排便、腹痛剧烈或发热 —— 具体表述与阈值<b>【待核】</b>，本台不判断是否发生梗阻。</p></div>' +
-      '<div class="hero-actions">' +
-      '<button class="btn btn-sos" type="button" data-go="help/signs">打开求助页</button>' +
-      '<button class="btn" type="button" data-go="help/handoff">带走急诊交接卡</button>' +
-      '</div></div></div>' +
-      '<div class="grid grid-3">' +
-      card('今天的观察', last ? esc(last.date) + ' 记录：呕吐 ' + last.vomit + ' 次 · 排气 ' + esc(last.flatus) : '还没有记录',
-        '<div class="card-actions">' + aiExample('用一句话记一条（示例）', '帮我记一条今天的观察：') +
-        '<button class="btn btn-sm" type="button" data-go="observe/today">打开</button></div>') +
-      card('最近一次发作', lastEp ? esc(lastEp.start) + ' · ' + esc(lastEp.summary) : '没有发作记录',
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="episode/lane">发作泳道</button></div>') +
-      card('复诊要问', openQ + ' 个问题还没勾掉',
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="goals/questions">整理问题</button></div>') +
-      '</div>' +
-      '<div class="grid grid-2">' +
-      card('病情一图秀', '呕吐次数、引流量、进食耐受三条线各自归一化，不跨指标比较',
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="chart">查看</button></div>') +
-      card('交接摘要', '把最近的观察事实整理成一页，可复制或导出文件',
-        '<div class="card-actions">' + aiExample('帮我整理交接摘要（示例）', '帮我把最近两周的观察记录整理成就诊交接摘要，只列事实：') +
-        '<button class="btn btn-sm" type="button" data-go="docs/summary">生成</button></div>') +
-      '</div>' +
-      '<div class="grid grid-3">' +
-      card('检查与影像（' + p.ct.length + ' 份）', '最近：' + esc(p.ct[p.ct.length - 1].date + ' ' + p.ct[p.ct.length - 1].kind),
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="imaging/ct">打开</button></div>') +
-      card('炎症指标', '最近 CRP ' + esc(p.labs[p.labs.length - 1].crp) + ' mg/L · ' + esc(p.labs[p.labs.length - 1].date),
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="labs/cards">看卡片</button></div>') +
-      card('进食与营养', '最近体重 ' + esc(p.weight[p.weight.length - 1].kg) + ' kg · ' + esc(p.weight[p.weight.length - 1].date),
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="intake/weight">打开</button></div>') +
-      '</div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">全部模块</h3>' +
-      '<span class="card-meta">每个入口都能打开</span></div><div class="module-grid">' +
-      NAV.filter(function (n) { return n.key !== 'settings' && n.key !== 'dash' }).map(function (n) {
-        return '<button class="module" type="button" data-go="' + n.key + '">' +
-          '<span class="module-name">' + esc(n.label) + '</span>' +
-          '<span class="module-desc">' + esc(moduleDesc(n.key)) + '</span></button>'
-      }).join('') + '</div></div>' + footNote() + '</section>'
-  }
-  function moduleDesc(key) {
-    var d = {
-      help: '先求助，再记录', episode: '按次记录发作', observe: '呕吐、排气、排便、腹胀',
-      intake: '进食、体重、营养与引流', imaging: 'CT 与报告原文', labs: 'CRP、WBC、ANC、PCT',
-      goals: '要问的问题与在意的事', chart: '多指标时间轴', trial: '登记字段与检索记录',
-      docs: '资料存放与交接摘要'
-    }
-    return d[key] || ''
-  }
-  function card(title, body, actionsHtml) {
-    return '<div class="card"><div class="card-head"><h3 class="card-title">' + esc(title) + '</h3></div>' +
-      '<div class="card-body">' + body + '</div>' + (actionsHtml || '') + '</div>'
-  }
-
-  /* ---------------- 页面：立即求助 ---------------- */
-  var SOS_SIGNS = [
-    '呕吐越来越频繁，或呕吐物有粪样外观【待核】',
-    '腹胀在短时间内明显加重，腹部发硬【待核】',
-    '停止排气、停止排便超过一天（照护者观察）【待核】',
-    '腹痛剧烈，或按下去很痛、松手更痛【待核】',
-    '发热、明显心慌、头晕或站不稳【待核】'
-  ]
-  function pageHelp(sub) {
-    if (sub === 'handoff') return pageHandoff()
-    var p = profile()
-    return '<section class="page">' + pageHead('立即求助', '先处理眼前，再补记录；这一页不依赖档案、网络或 AI') +
-      '<div class="hero"><h2 class="hero-title">如果正在发生：先联系急救或就近急诊</h2>' +
-      '<p class="hero-text">下面是帮助家人向医护人员讲清情况的提示。条目全部标【待核】，不作为判断依据，也不替代分诊。</p>' +
-      '<div class="hero-actions"><button class="btn btn-sos" type="button" data-go="help/handoff">打开空白交接卡</button>' +
-      '<button class="btn" type="button" data-act="copy-signs">复制求助清单</button></div></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">照护者可以观察到的表现</h3>' +
-      '<span class="card-meta">来源待补 · 全部【待核】</span></div>' +
-      '<div class="list">' + SOS_SIGNS.map(function (s, i) {
-        return '<div class="row"><div class="row-main"><div class="row-title">' + (i + 1) + '. ' + esc(s) + '</div></div></div>'
-      }).join('') + '</div>' +
-      '<p class="hint">这些条目只用于提醒「该联系谁」，不构成判断，也不给出在家处理的做法。</p></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">当前档案最近一次发作</h3></div>' +
-      '<div class="card-body">' + (p.episodes.length ? esc(p.episodes[p.episodes.length - 1].start) + ' · ' + esc(p.episodes[p.episodes.length - 1].summary) : '没有记录') + '</div>' +
-      '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="discuss" data-page="help">把最近病程带进 AI 对话</button></div></div>' +
-      footNote() + '</section>'
-  }
-  function pageHandoff() {
-    var p = profile()
-    var last = p.obs[p.obs.length - 1]
-    return '<section class="page">' + pageHead('急诊交接卡', '可以空白带走；不要求先记录完整') +
-      '<div class="card"><div class="card-head"><h3 class="card-title">基本信息（演示）</h3><span class="card-meta">合成示例</span></div>' +
-      '<div class="table"><table><tbody>' +
-      '<tr><td class="th">称呼</td><td class="td">' + esc(p.subject) + '</td></tr>' +
-      '<tr><td class="th">谁在记录</td><td class="td">' + esc(p.reporter) + '</td></tr>' +
-      '<tr><td class="th">已知诊断（原话）</td><td class="td">【按病历原文照抄，本台不填】</td></tr>' +
-      '<tr><td class="th">最近一次发作</td><td class="td">' + (p.episodes.length ? esc(p.episodes[p.episodes.length - 1].start) + ' ' + esc(p.episodes[p.episodes.length - 1].summary) : '【留空】') + '</td></tr>' +
-      '<tr><td class="th">最近的观察</td><td class="td">' + (last ? esc(last.date) + '：呕吐 ' + last.vomit + ' 次，排气 ' + esc(last.flatus) + '，排便 ' + esc(last.stool) : '【留空】') + '</td></tr>' +
-      '<tr><td class="th">正在用的药（原话）</td><td class="td">【按药盒原文照抄，本台不给用药意见】</td></tr>' +
-      '</tbody></table></div>' +
-      '<div class="card-actions">' +
-      '<button class="btn btn-primary" type="button" data-act="copy-handoff">复制这张卡</button>' +
-      '<button class="btn" type="button" data-act="export-handoff">导出为文本文件</button>' +
-      '<button class="btn btn-ghost" type="button" data-go="dash">回到看板</button>' +
-      '</div></div>' + footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：梗阻发作 ---------------- */
-  function pageEpisode(sub) {
-    var p = profile()
-    if (sub === 'lane') return pageLane()
-    return '<section class="page">' + pageHead('梗阻发作', '按次记录，不覆盖历史；每次都是一条独立事件',
-      '<button class="btn btn-sm btn-primary" type="button" data-act="add-episode">＋ 记一次发作</button>') +
-      '<div class="note">发作之间互相独立，本台不合并、不判断严重程度；「改这一条」会在原记录上留新版本。</div>' +
-      '<div class="list">' + (p.episodes.length ? p.episodes.slice().reverse().map(function (e) {
-        return '<div class="row"><div class="row-main">' +
-          '<div class="row-title">' + esc(e.id) + ' · ' + esc(e.start) + (e.end ? ' → ' + esc(e.end) : '（进行中）') + '</div>' +
-          '<div class="row-meta">' + esc(e.place) + ' · ' + esc(e.summary) + (e.note ? ' · ' + esc(e.note) : '') + '</div></div>' +
-          '<div class="row-actions"><button class="more" type="button" aria-label="更多" data-act="edit-episode" data-id="' + esc(e.id) + '">⋯</button></div></div>'
-      }).join('') : '<div class="empty">还没有发作记录</div>') + '</div>' +
-      '<p class="hint">点「⋯」可以改这一条；不做删除。</p>' + footNote() + '</section>'
-  }
-  function pageLane() {
-    var p = profile()
-    var min = '2025-09-01', max = '2026-11-30'
-    function pos(d) {
-      var t = Date.parse(d), a = Date.parse(min), b = Date.parse(max)
-      return Math.max(0, Math.min(96, (t - a) / (b - a) * 100))
-    }
-    var rows = '<div class="lane-row"><span class="lane-name">发作</span><div class="lane-track">' +
-      p.episodes.map(function (e) {
-        var w = e.end ? Math.max(2, pos(e.end) - pos(e.start)) : 2
-        return '<span class="node" style="left:' + pos(e.start).toFixed(1) + '%;width:' + w.toFixed(1) + '%" title="' +
-          esc(e.id + ' ' + e.start) + '">' + esc(e.id) + '</span>'
-      }).join('') + '</div></div>' +
-      '<div class="lane-row"><span class="lane-name">引流记录</span><div class="lane-track">' +
-      p.drain.map(function (d) {
-        return '<span class="node node-ghost" style="left:' + pos(d.date).toFixed(1) + '%;width:1.6%" title="' +
-          esc(d.date + ' ' + d.amount + ' mL') + '"></span>'
-      }).join('') + '</div></div>' +
-      '<div class="tickrow"><span>' + esc(min) + '</span><span>' + esc(max) + '</span></div>'
-    return '<section class="page">' + pageHead('梗阻发作 · 事件泳道', '把多次发作与引流记录放在同一条时间轴上') +
-      '<div class="chart"><div class="chart-head"><span class="chart-title">事件泳道</span>' +
-      '<span class="chart-note">只画时间位置，不表示严重程度；发作与引流分层</span></div>' +
-      '<div class="lane">' + rows + '</div>' +
-      '<div class="legend"><span class="legend-item"><span class="dot dot-a"></span>发作事件</span>' +
-      '<span class="legend-item"><span class="dot dot-b"></span>引流记录</span></div></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">这次发作的经过</h3></div>' +
-      '<div class="card-body">点泳道上的节点可以查看该次发作的原文记录。演示数据只有 ' + p.episodes.length + ' 次。</div></div>' +
-      footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：居家观察 ---------------- */
-  function pageObserve(sub) {
-    var p = profile()
-    var rows = sub === 'today' ? p.obs.slice(-3) : p.obs.slice().reverse()
-    return '<section class="page">' + pageHead('居家观察', '只记看到的事实与照护者的原话，不做判断',
-      '<button class="btn btn-sm btn-primary" type="button" data-act="add-obs">＋ 记一条</button>') +
-      '<div class="tabs"><button class="tab ' + (sub === 'today' ? 'active' : '') + '" type="button" data-go="observe/today">最近</button>' +
-      '<button class="tab ' + (sub === 'all' ? 'active' : '') + '" type="button" data-go="observe/all">全部记录</button></div>' +
-      (rows.length ? '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">呕吐（次/日）</th>' +
-        '<th class="th">排气</th><th class="th">排便</th><th class="th">腹胀（自述）</th><th class="th">进食耐受</th><th class="th"></th></tr></thead><tbody>' +
-        rows.map(function (o) {
-          return '<tr><td class="td">' + esc(o.date) + '</td><td class="td td-num">' + o.vomit + '</td>' +
-            '<td class="td">' + esc(o.flatus) + '</td><td class="td">' + esc(o.stool) + '</td>' +
-            '<td class="td">' + esc(o.bloat) + '</td><td class="td">' + esc(o.oral) + '</td>' +
-            '<td class="td"><button class="more" type="button" aria-label="更多" data-act="edit-obs" data-id="' + esc(o.id) + '">⋯</button></td></tr>'
-        }).join('') + '</tbody></table></div>' : '<div class="empty">还没有观察记录</div>') +
-      '<div class="note">「⋯ 更多」里可以改这一条。空着的项保持为空，不补 0，也不推算。</div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">换个说法记</h3></div>' +
-      '<div class="card-body">不知道怎么填时，说一句话就行，AI 会先给候选，你逐项核对后再保存。</div>' +
-      '<div class="card-actions">' + aiExample('试试：昨晚吐了两次（示例）', '帮我记一条：昨晚吐了两次，没排气，肚子胀得厉害，只喝了几口水。') + '</div></div>' +
-      footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：进食与引流 ---------------- */
-  function pageIntake(sub) {
-    var p = profile()
-    var tab = (sub === 'weight' || sub === 'support' || sub === 'drain') ? sub : 'food'
-    var body
-    if (tab === 'drain') {
-      body = p.drain.length ? '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">方式</th>' +
-        '<th class="th">引流量（mL）</th><th class="th">性状（原文）</th><th class="th"></th></tr></thead><tbody>' +
-        p.drain.slice().reverse().map(function (d) {
-          return '<tr><td class="td">' + esc(d.date) + '</td><td class="td">' + esc(d.kind) + '</td>' +
-            '<td class="td td-num">' + d.amount + '</td><td class="td">' + esc(d.look) + '</td>' +
-            '<td class="td"><button class="more" type="button" aria-label="更多" data-act="edit-drain" data-id="' + esc(d.id) + '">⋯</button></td></tr>'
-        }).join('') + '</tbody></table></div>' : '<div class="empty">还没有引流记录</div>'
-      body += '<div class="note">引流量只记录数字与原文描述，不判断多少是否正常。</div>' +
-        '<div class="card-actions" style="margin-top:8px">' +
-        aiExample('用一句话记引流量（示例）', '帮我记一条引流：今天胃管引流出 420 毫升，淡黄色。') +
-        '<button class="btn btn-sm btn-primary" type="button" data-act="add-drain">＋ 记一条</button></div>'
-    } else if (tab === 'weight') {
-      var ws = p.weight
-      body = '<div class="chart"><div class="chart-head"><span class="chart-title">体重记录</span>' +
-        '<span class="chart-note">' + (ws.length ? ws.length + ' 次 · 最近 ' + esc(ws[ws.length - 1].date) : '没有记录') + '</span></div>' +
-        (ws.length ? spark(ws.map(function (w) { return w.kg }), 560, 90) : '<div class="empty">还没有体重记录</div>') +
-        '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">体重（kg）</th><th class="th">较上次</th></tr></thead><tbody>' +
-        ws.slice().reverse().map(function (w, i, arr) {
-          var prev = arr[i + 1]
-          var d = prev ? Math.round((w.kg - prev.kg) * 10) / 10 : null
-          return '<tr><td class="td">' + esc(w.date) + '</td><td class="td td-num">' + w.kg + '</td>' +
-            '<td class="td td-num">' + (d == null ? '—' : (d > 0 ? '+' : '') + d) + '</td></tr>'
-        }).join('') + '</tbody></table></div>' +
-        '<div class="note">体重按时间记录，不换算、不推断；称重条件（同一台秤、同一时间）建议保持稳定。</div>' +
-        '<div class="card-actions" style="margin-top:8px">' +
-        '<button class="btn btn-sm btn-primary" type="button" data-act="add-weight">＋ 记一次体重</button></div>'
-    } else if (tab === 'support') {
-      body = '<div class="list">' + (p.support.length ? p.support.slice().reverse().map(function (n) {
-        return '<div class="row"><div class="row-main">' +
-          '<div class="row-title">' + esc(n.mode) + '</div>' +
-          '<div class="row-meta">' + esc(n.from) + (n.to ? ' → ' + esc(n.to) : ' → 进行中') + '</div>' +
-          '<div class="row-meta">' + esc(n.detail) + '</div></div></div>'
-      }).join('') : '<div class="empty">还没有营养支持记录</div>') + '</div>' +
-        '<div class="note warn-note">这里只记录「医生或营养团队已经安排的方式」及其原文，本台不给配方、热量或补液建议；调整请找治疗团队。</div>' +
-        '<div class="card-actions" style="margin-top:8px">' +
-        '<button class="btn btn-sm btn-primary" type="button" data-act="add-support">＋ 记一段营养支持</button>' +
-        aiExample('把医嘱抄下来（示例）', '帮我记一段营养支持：从 2026-10-25 开始居家肠内营养，经胃管，随访单上的原文我贴给你。') + '</div>'
-    } else {
-      var food = p.obs.filter(function (o) { return o.oral })
-      body = '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">进食耐受（照护者原话）</th></tr></thead><tbody>' +
-        (food.length ? food.slice().reverse().map(function (o) {
-          return '<tr><td class="td">' + esc(o.date) + '</td><td class="td">' + esc(o.oral) + '</td></tr>'
-        }).join('') : '<tr><td class="td" colspan="2">还没有记录</td></tr>') + '</tbody></table></div>' +
-        '<div class="note">进食记录只是照护者的观察，不构成任何饮食指导；需要调整时与治疗团队沟通。营养支持方式见「营养支持」页。</div>' +
-        '<div class="card-actions" style="margin-top:8px">' +
-        aiExample('用一句话记进食（示例）', '帮我记一条进食：中午半流食吃了半碗，晚上只喝了几口水。') + '</div>'
-    }
-    return '<section class="page">' + pageHead('进食与营养', '记进食耐受、体重与医嘱里的营养支持方式；不给配方与补液建议') +
-      '<div class="tabs">' +
-      '<button class="tab ' + (tab === 'food' ? 'active' : '') + '" type="button" data-go="intake/food">进食饮水</button>' +
-      '<button class="tab ' + (tab === 'weight' ? 'active' : '') + '" type="button" data-go="intake/weight">体重</button>' +
-      '<button class="tab ' + (tab === 'support' ? 'active' : '') + '" type="button" data-go="intake/support">营养支持</button>' +
-      '<button class="tab ' + (tab === 'drain' ? 'active' : '') + '" type="button" data-go="intake/drain">胃管与引流</button></div>' +
-      body + footNote() + '</section>'
-  }
-
-
-  /* ---------------- 页面：检查与影像（CT） ---------------- */
-  function pageImaging(sub) {
-    var p = profile()
-    var tab = sub === 'all' ? 'all' : 'ct'
-    var rows = tab === 'all' ? p.ct : p.ct.filter(function (r) { return r.kind.indexOf('CT') >= 0 })
-    return '<section class="page">' + pageHead('检查与影像', '报告结论只照抄原文；原片与正式报告以医院为准',
-      '<button class="btn btn-sm btn-primary" type="button" data-act="add-ct">＋ 记一份检查</button>') +
-      '<div class="tabs"><button class="tab ' + (tab === 'ct' ? 'active' : '') + '" type="button" data-go="imaging/ct">腹部 CT</button>' +
-      '<button class="tab ' + (tab === 'all' ? 'active' : '') + '" type="button" data-go="imaging/all">全部检查</button></div>' +
-      (rows.length ? '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">检查</th>' +
-        '<th class="th">机构</th><th class="th">报告结论（原文）</th><th class="th">原片/报告存放</th><th class="th"></th></tr></thead><tbody>' +
-        rows.slice().reverse().map(function (r) {
-          return '<tr><td class="td">' + esc(r.date) + '</td><td class="td">' + esc(r.kind) + '</td>' +
-            '<td class="td">' + esc(r.place) + '</td><td class="td">' + esc(r.finding) + '</td>' +
-            '<td class="td">' + esc(r.films) + '</td>' +
-            '<td class="td"><button class="more" type="button" aria-label="更多" data-act="edit-ct" data-id="' + esc(r.id) + '">⋯</button></td></tr>'
-        }).join('') + '</tbody></table></div>' : '<div class="empty">还没有检查记录</div>') +
-      '<div class="note warn-note">本台不读片、不判断是否为肠梗阻，也不解释影像术语；「原文」一栏只允许照抄报告，不写自己的理解。报告上的参考结论以医生解释为准。</div>' +
-      '<div class="card-actions" style="margin-top:8px">' +
-      aiExample('用一句话记一份 CT（示例）', '帮我记一份检查：2026-11-04 急诊做了腹部增强 CT，报告原文我贴给你，原片存在手机相册。') +
-      '</div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">和团队讨论时可以问</h3></div>' +
-      '<div class="card-body">这份报告里哪些描述对现在的照护安排重要？下次复查建议隔多久、查什么？把答案记到「照护目标」里。</div>' +
-      '<div class="card-actions"><button class="btn btn-sm" type="button" data-go="goals/questions">去记问题</button></div></div>' +
-      footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：炎症指标 ---------------- */
-  var LAB_DEFS = [
-    { k: 'crp', name: 'C 反应蛋白（CRP）', unit: 'mg/L' },
-    { k: 'wbc', name: '白细胞（WBC）', unit: '×10⁹/L' },
-    { k: 'anc', name: '中性粒细胞绝对值（ANC）', unit: '×10⁹/L' },
-    { k: 'pct', name: '降钙素原（PCT）', unit: 'ng/mL' }
-  ]
-  var LAB_REF = {
-    crp: '0–5 mg/L（报告原文·待核）',
-    wbc: '3.5–9.5 ×10⁹/L（报告原文·待核）',
-    anc: '1.8–6.3 ×10⁹/L（报告原文·待核）',
-    pct: '<0.05 ng/mL（报告原文·待核）'
-  }
-  function labRows() {
-    return profile().labs.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1 })
-  }
-  function spark(vals, w, h, color) {
-    w = w || 150; h = h || 44; color = color || '#1f7a6a'
-    var nums = vals.filter(function (v) { return v != null })
-    if (!nums.length) return '<div class="empty">没有数据</div>'
-    var lo = Math.min.apply(null, nums), hi = Math.max.apply(null, nums)
-    var step = vals.length > 1 ? (w - 16) / (vals.length - 1) : 0
-    var pts = vals.map(function (v, i) {
-      if (v == null) return null
-      return [(8 + i * step), (h - 6 - (v - lo) / (hi - lo || 1) * (h - 12))]
-    })
-    var dots = pts.map(function (pt) { return pt ? '<circle cx="' + pt[0].toFixed(1) + '" cy="' + pt[1].toFixed(1) + '" r="2.6" fill="' + color + '"/>' : '' }).join('')
-    var line = pts.filter(Boolean).length > 1
-      ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.6" points="' + pts.filter(Boolean).map(function (pt) {
-          return pt[0].toFixed(1) + ',' + pt[1].toFixed(1)
-        }).join(' ') + '"/>'
-      : ''
-    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="该指标全期趋势">' + line + dots + '</svg>'
-  }
-  function pageLabs(sub) {
-    var p = profile()
-    var rows = labRows()
-    var tab = sub === 'table' ? 'table' : 'cards'
-    var body
-    if (tab === 'cards') {
-      body = '<div class="grid grid-2">' + LAB_DEFS.map(function (def) {
-        var vals = rows.map(function (r) { return r[def.k] })
-        var last = rows[rows.length - 1]
-        var prev = rows[rows.length - 2]
-        var delta = (last && prev && last[def.k] != null && prev[def.k] != null) ? last[def.k] - prev[def.k] : null
-        var shown = last && last[def.k] != null ? last[def.k] : '未记录'
-        return '<div class="mcard" data-act="flip-card" tabindex="0" role="button" aria-label="' + esc(def.name) + ' 指标卡，翻面查看趋势">' +
-          '<div class="mcard-inner">' +
-          '<div class="mcard-face mcard-front">' +
-          '<div class="mcard-name">' + esc(def.name) + '</div>' +
-          '<div class="mcard-val">' + esc(shown) + '<span class="mcard-unit"> ' + esc(def.unit) + '</span></div>' +
-          '<div class="mcard-delta">' + (delta == null ? '无可比的上一次' : '较上次 ' + (delta > 0 ? '+' : '') + (Math.round(delta * 100) / 100) + ' ' + def.unit) + '</div>' +
-          '<div class="mcard-meta">' + vals.filter(function (v) { return v != null }).length + ' 次 · 最近 ' + (last ? esc(last.date) : '—') + ' · ' + (last ? esc(last.source) : '—') + '</div>' +
-          '<div class="mcard-hint">翻面看趋势</div>' +
-          '</div>' +
-          '<div class="mcard-face mcard-back">' +
-          '<div class="mcard-name">' + esc(def.name) + ' · 全期趋势</div>' +
-          spark(vals) +
-          '<div class="mcard-meta">按本指标全期最小/最大归一化；点间不补值</div>' +
-          '</div></div></div>'
-      }).join('') + '</div>' +
-        '<div class="note">参考范围：' + LAB_DEFS.map(function (d) { return esc(d.name) + ' ' + esc(LAB_REF[d.k]) }).join('；') +
-        '。参考范围只照抄报告单原文，尚未核对，本台不据此判断高低，也不启用分级。</div>'
-    } else {
-      body = '<div class="table"><table><thead><tr><th class="th">日期</th><th class="th">CRP（mg/L）</th><th class="th">WBC（×10⁹/L）</th>' +
-        '<th class="th">ANC（×10⁹/L）</th><th class="th">PCT（ng/mL）</th><th class="th">来源</th></tr></thead><tbody>' +
-        rows.slice().reverse().map(function (r) {
-          return '<tr><td class="td">' + esc(r.date) + '</td><td class="td td-num">' + esc(r.crp) + '</td>' +
-            '<td class="td td-num">' + esc(r.wbc) + '</td><td class="td td-num">' + esc(r.anc) + '</td>' +
-            '<td class="td td-num">' + esc(r.pct) + '</td><td class="td">' + esc(r.source) + '</td></tr>'
-        }).join('') + '</tbody></table></div>' +
-        '<div class="note">同一份报告的数字放在同一行；换医院或换检测平台时，趋势会拆成不同可比组（本演示只有一组）。</div>'
-    }
-    return '<section class="page">' + pageHead('炎症指标', '照抄报告单的数字与参考范围；不判断高低、不做分级',
-      '<button class="btn btn-sm btn-primary" type="button" data-act="add-lab">＋ 抄一次化验</button>') +
-      '<div class="tabs"><button class="tab ' + (tab === 'cards' ? 'active' : '') + '" type="button" data-go="labs/cards">指标卡</button>' +
-      '<button class="tab ' + (tab === 'table' ? 'active' : '') + '" type="button" data-go="labs/table">全部记录</button></div>' +
-      body +
-      '<div class="card-actions" style="margin-top:8px">' +
-      aiExample('把这次化验抄进去（示例）', '帮我抄一次化验：CRP 46，白细胞 9.4，中性粒细胞绝对值 6.5，降钙素原 0.14，日期 2026-11-23。') +
-      '</div>' + footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：照护目标 ---------------- */
-  function pageGoals(sub) {
-    var p = profile()
-    var tab = sub === 'prefs' ? 'prefs' : 'questions'
-    var body
-    if (tab === 'prefs') {
-      body = '<div class="card"><div class="card-head"><h3 class="card-title">我们在意的事</h3><span class="card-meta">照护者的原话</span></div>' +
-        '<div class="card-body">' + esc(p.prefs) + '</div>' +
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="edit-prefs">改这一条</button></div></div>' +
-        '<div class="note">这一段只在本人与家属之间使用，不会出现在交接摘要里，除非你勾选带上。</div>'
-    } else {
-      body = '<div class="list">' + (p.goals.length ? p.goals.map(function (q) {
-        return '<div class="row"><div class="row-main"><div class="row-title">' +
-          (q.done ? '<s>' + esc(q.text) + '</s>' : esc(q.text)) + '</div>' +
-          '<div class="row-meta">' + (q.done ? '已问过' : '还没问') + '</div></div>' +
-          '<div class="row-actions"><button class="btn btn-sm" type="button" data-act="toggle-goal" data-id="' + esc(q.id) + '">' +
-          (q.done ? '改回未问' : '标记已问') + '</button>' +
-          '<button class="more" type="button" aria-label="更多" data-act="edit-goal" data-id="' + esc(q.id) + '">⋯</button></div></div>'
-      }).join('') : '<div class="empty">还没有问题</div>') + '</div>' +
-        '<div class="note">问题平列，不分轻重，也没有所谓「最该问的」。问哪些由你和家人决定。</div>' +
-        '<div class="card-actions" style="margin-top:8px">' +
-        '<button class="btn btn-sm btn-primary" type="button" data-act="add-goal">＋ 加一个问题</button>' +
-        aiExample('让 AI 帮我列几个问题（示例）', '我想准备下次复诊的问题，围绕照护目标和居家照护，帮我列成问题，不要给建议：') + '</div>'
-    }
-    return '<section class="page">' + pageHead('照护目标', '把「我们现在最在意什么」记下来，带去和团队讨论') +
-      '<div class="tabs"><button class="tab ' + (tab === 'questions' ? 'active' : '') + '" type="button" data-go="goals/questions">要问的问题</button>' +
-      '<button class="tab ' + (tab === 'prefs' ? 'active' : '') + '" type="button" data-go="goals/prefs">我们在意的事</button></div>' +
-      body + footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：一图秀 ---------------- */
-  function pageChart() {
-    var p = profile()
-    var ALL = [
-      { key: 'vomit', name: '呕吐次数/日', color: 'dot-a', data: p.obs.map(function (o) { return { d: o.date, v: o.vomit } }) },
-      { key: 'drain', name: '引流量 mL', color: 'dot-b', data: p.drain.map(function (o) { return { d: o.date, v: o.amount } }) },
-      { key: 'oral', name: '进食耐受（1–3）', color: 'dot-c', data: p.obs.map(function (o) { return { d: o.date, v: oralScore(o.oral) } }) },
-      { key: 'weight', name: '体重 kg', color: 'dot-d', data: p.weight.map(function (w) { return { d: w.date, v: w.kg } }) },
-      { key: 'crp', name: 'CRP mg/L', color: 'dot-e', data: p.labs.map(function (l) { return { d: l.date, v: l.crp } }) }
+  function countPrivateRecords(prof) {
+    if (!prof) return 0
+    var buckets = [
+      prof.feelings, prof.labs, prof.treatments, prof.bowelSymptomLogs,
+      prof.decompressionDrainLogs, prof.triadMedicationLogs, prof.oralNutritionTpnLogs,
+      prof.semsStentPatencyLogs, prof.hydrationLabLogs, prof.imagingCtLogs,
+      prof.careGoalQuestions, prof.visitPrep, prof.reports, prof.docs, prof.meds
     ]
-    var active = ALL.filter(function (s) { return state.series[s.key] })
-    return '<section class="page">' + pageHead('病情一图秀', '每条线各按自己全期的最大最小值归一化，不能横向比较') +
-      '<div class="chart"><div class="chart-head"><span class="chart-title">' + esc(p.subject) + ' · 观察时间轴</span>' +
-      '<span class="chart-note">纵轴为各指标自身 0–100% 相对位置；单点不连线；空窗口留空</span></div>' +
-      '<div class="chip-row">' + ALL.map(function (s) {
-        return '<button class="chip chip-toggle' + (state.series[s.key] ? ' chip-on' : '') + '" type="button" ' +
-          'data-act="toggle-series" data-key="' + s.key + '" aria-pressed="' + (state.series[s.key] ? 'true' : 'false') + '">' +
-          esc(s.name) + '</button>'
-      }).join('') + '</div>' +
-      (active.length ? chartSvg(active) : '<div class="empty" style="margin-top:10px">至少选一条线</div>') +
-      '<div class="legend">' + active.map(function (s) {
-        return '<span class="legend-item"><span class="dot ' + s.color + '"></span>' + esc(s.name) + '（' + s.data.length + ' 点）</span>'
-      }).join('') + '</div></div>' +
-      '<div class="chart" style="margin-top:12px"><div class="chart-head"><span class="chart-title">照护阶段（分层，不与数据叠加）</span></div>' +
-      '<div class="lane"><div class="lane-row"><span class="lane-name">阶段</span><div class="lane-track">' +
-      phaseBands(p) + '</div></div></div>' +
-      '<p class="hint">阶段条只标时间范围，不表示好转或加重。</p></div>' +
-      '<div class="note">每条线的两端是它自己全期的最小值与最大值；不同线的高度没有可比性。演示数据为合成示例。</div>' +
-      footNote() + '</section>'
-  }
-  function oralScore(t) {
-    if (!t) return null
-    if (t.indexOf('仅饮水') >= 0) return 1
-    if (t.indexOf('流食') >= 0) return 1.5
-    if (t.indexOf('半流食') >= 0) return 2
-    if (t.indexOf('软食') >= 0 || t.indexOf('大半碗') >= 0) return 2.7
-    return 2.5
-  }
-  function chartSvg(series) {
-    var W = 720, H = 220, L = 44, R = 16, T = 14, B = 30
-    var all = []
-    series.forEach(function (s) { s.data.forEach(function (d) { all.push(d.d) }) })
-    if (!all.length) return '<div class="empty">还没有可以画的记录</div>'
-    var t0 = Math.min.apply(null, all.map(Date.parse)), t1 = Math.max.apply(null, all.map(Date.parse))
-    if (t1 === t0) t1 = t0 + 86400000
-    var x = function (d) { return L + (Date.parse(d) - t0) / (t1 - t0) * (W - L - R) }
-    var y = function (v, lo, hi) { return T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B) }
-    var paths = series.map(function (s) {
-      var vals = s.data.map(function (d) { return d.v }).filter(function (v) { return v != null })
-      if (!vals.length) return ''
-      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals)
-      var pts = s.data.filter(function (d) { return d.v != null }).map(function (d) {
-        return [x(d.d), y(d.v, lo, hi)]
-      })
-      var color = s.color === 'dot-a' ? '#1f7a6a' : s.color === 'dot-b' ? '#c98a2b' : '#8b6fb3'
-      var line = ''
-      if (pts.length > 1) {
-        line = '<polyline fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="' +
-          pts.map(function (pt) { return pt[0].toFixed(1) + ',' + pt[1].toFixed(1) }).join(' ') + '"/>'
-      }
-      var dots = pts.map(function (pt) {
-        return '<circle cx="' + pt[0].toFixed(1) + '" cy="' + pt[1].toFixed(1) + '" r="3.2" fill="' + color + '"/>'
-      }).join('')
-      return line + dots
-    }).join('')
-    var grid = ''
-    for (var i = 0; i <= 3; i++) {
-      var gy = T + i * (H - T - B) / 3
-      grid += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="#e7e8e3" stroke-width="1"/>'
+    var n = 0
+    for (var i = 0; i < buckets.length; i++) {
+      var arr = buckets[i] || []
+      for (var j = 0; j < arr.length; j++) if (arr[j] && (arr[j].private || arr[j].is_private)) n++
     }
-    var first = new Date(t0), last = new Date(t1)
-    var fmt = function (d) { return (d.getMonth() + 1) + '/' + d.getDate() }
-    return '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="三条指标各自归一化的时间轴">' +
-      '<rect class="band" x="0" y="0" width="' + W + '" height="' + H + '"/>' + grid +
-      '<text x="' + L + '" y="' + (H - 8) + '" font-size="11" fill="#78837c">' + fmt(first) + '</text>' +
-      '<text x="' + (W - R) + '" y="' + (H - 8) + '" font-size="11" fill="#78837c" text-anchor="end">' + fmt(last) + '</text>' +
-      paths + '</svg>'
-  }
-  function phaseBands(p) {
-    var min = '2025-09-01', max = '2026-11-30'
-    function pos(d) { return Math.max(0, Math.min(100, (Date.parse(d) - Date.parse(min)) / (Date.parse(max) - Date.parse(min)) * 100)) }
-    var phases = [
-      { label: '诱导缓解', from: '2025-09-01', to: '2025-12-31' },
-      { label: '居家随访', from: '2026-01-01', to: '2026-09-30' },
-      { label: '再发照护', from: '2026-10-01', to: '2026-11-30' }
-    ]
-    return phases.map(function (ph, i) {
-      var l = pos(ph.from), r = pos(ph.to)
-      return '<span class="node' + (i === 1 ? ' node-ghost' : '') + '" style="left:' + l.toFixed(1) + '%;width:' +
-        (r - l).toFixed(1) + '%">' + esc(ph.label) + '</span>'
-    }).join('')
+    return n
   }
 
-  /* ---------------- 页面：临床研究 ---------------- */
-  var TRIAL_FIELDS = [
-    { k: '部位', need: '结直肠', got: '结直肠', state: 'match' },
-    { k: '既往治疗', need: '至少一线系统治疗', got: '已记录 2 线', state: 'match' },
-    { k: '梗阻状态', need: '影像提示梗阻', got: '有 CT 报告', state: 'pending' },
-    { k: 'ECOG 体力评分', need: '0–2', got: '未记录', state: 'pending' },
-    { k: '年龄', need: '≥18 岁', got: '已记录', state: 'match' }
-  ]
-  function pageTrial(sub) {
-    var tab = sub || 'profile'
-    var body
-    if (tab === 'check') {
-      body = '<div class="card"><div class="card-head"><h3 class="card-title">逐项对照登记字段</h3>' +
-        '<span class="card-meta">只对照登记信息，不判断是否符合入组</span></div>' +
-        '<div class="table"><table><thead><tr><th class="th">登记字段</th><th class="th">试验要求（登记原文）</th>' +
-        '<th class="th">本档记录</th><th class="th">对照</th></tr></thead><tbody>' +
-        TRIAL_FIELDS.map(function (f) {
-          return '<tr><td class="td">' + esc(f.k) + '</td><td class="td">' + esc(f.need) + '</td><td class="td">' +
-            esc(f.got) + '</td><td class="td">' + (f.state === 'match' ? '对得上' : '待确认') + '</td></tr>'
-        }).join('') + '</tbody></table></div>' +
-        '<p class="hint">「待确认」表示记录里没有这项，需要向医院或试验团队核实。</p></div>'
-    } else if (tab === 'result') {
-      var m = TRIAL_FIELDS.filter(function (f) { return f.state === 'match' }).length
-      var pct = TRIAL_FIELDS.length < 2 ? null : Math.round(m / TRIAL_FIELDS.length * 100)
-      body = '<div class="card"><div class="card-head"><h3 class="card-title">登记字段符合度</h3></div>' +
-        '<div class="card-body">' +
-        (pct == null ? '<div class="empty">登记字段少于 2 项，不计算</div>'
-          : '<div class="score">' + pct + '%</div>') +
-        '<div class="denom">' + m + ' / ' + TRIAL_FIELDS.length + ' 项对得上 · ' +
-        (TRIAL_FIELDS.length - m) + ' 项待确认</div>' +
-        '<p class="hint">这是登记字段的对照结果，不代表能参加任何研究；最终由研究团队按方案评估。</p></div></div>' +
-        '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">登记库检索记录</h3>' +
-        '<span class="card-meta">检索于 2026-11-27</span></div><div class="card-body">' +
-        'ClinicalTrials.gov：检索词「malignant bowel obstruction」命中 <b>34</b> 条，其中「招募中」<b>1</b> 条；' +
-        '命中包含胆道梗阻、结直肠支架等本台口径外的研究，需逐条筛选。</div>' +
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="discuss" data-page="trial">和 AI 讨论如何准备问试验团队</button></div></div>'
-    } else {
-      var p = profile()
-      body = '<div class="card"><div class="card-head"><h3 class="card-title">试验基础档案</h3>' +
-        '<span class="card-meta">只放登记需要的信息</span></div>' +
-        '<div class="table"><table><tbody>' +
-        '<tr><td class="th">部位 / 来源</td><td class="td">结直肠（演示）</td></tr>' +
-        '<tr><td class="th">既往治疗线数</td><td class="td">2 线（演示）</td></tr>' +
-        '<tr><td class="th">当前照护阶段</td><td class="td">' + esc(p.episodes[p.episodes.length - 1].place) + '照护（演示）</td></tr>' +
-        '<tr><td class="th">体力评分</td><td class="td">未记录</td></tr>' +
-        '<tr><td class="th">可联系的医院</td><td class="td">未记录</td></tr>' +
-        '</tbody></table></div>' +
-        '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="edit-trial">补一项记录</button></div></div>' +
-        '<div class="note">这里只整理登记字段；是否适合某个研究，由研究团队按方案评估。</div>'
+  function dayDiff(fromIso, toIso) {
+    if (!fromIso || !toIso) return null
+    var a = Date.parse(fromIso + 'T00:00:00'), b = Date.parse(toIso + 'T00:00:00')
+    if (!isFinite(a) || !isFinite(b)) return null
+    return Math.round((b - a) / 86400000)
+  }
+
+  function fmtNum(v, dec) {
+    if (v == null || !isFinite(Number(v))) return '—'
+    var n = Number(v)
+    return dec != null ? n.toFixed(dec) : String(n)
+  }
+
+  function isDiscrete(def) {
+    return Boolean(def && (def.discrete || def.chartMode === 'dots' || def.chartMode === 'discrete_node'))
+  }
+
+  function shortTitleOf(def) {
+    if (!def) return ''
+    return def.shortTitle || def.title
+  }
+
+  function rangeCutoff(rangeKey) {
+    var today = data().TODAY || '2026-11-28'
+    var ms = Date.parse(today + 'T00:00:00')
+    if (rangeKey === '3m') return ms - 92 * 86400000
+    if (rangeKey === '6m') return ms - 183 * 86400000
+    if (rangeKey === '1y') return ms - 366 * 86400000
+    return 0
+  }
+
+  function labsFor(prof, key, rangeKey) {
+    var cut = rangeCutoff(rangeKey || 'all')
+    return filterPublicRecords(prof.labs).filter(function (l) {
+      if (l.metricKey !== key || l.value == null || !isFinite(Number(l.value))) return false
+      if (!cut || !l.date) return true
+      return Date.parse(l.date + 'T00:00:00') >= cut
+    }).sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')) })
+  }
+
+  function smoothPath(pts) {
+    if (!pts.length) return ''
+    if (pts.length === 1) return 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1)
+    var d = 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1)
+    for (var i = 1; i < pts.length; i++) {
+      var prev = pts[i - 1], cur = pts[i]
+      var mx = ((prev.x + cur.x) / 2).toFixed(1)
+      d += ' C' + mx + ',' + prev.y.toFixed(1) + ' ' + mx + ',' + cur.y.toFixed(1) + ' ' + cur.x.toFixed(1) + ',' + cur.y.toFixed(1)
     }
-    return '<section class="page">' + pageHead('临床研究', '把登记字段整理好，去问研究团队；不做入选判断') +
-      '<div class="tabs"><button class="tab ' + (tab === 'profile' ? 'active' : '') + '" type="button" data-go="trial/profile">基础档案</button>' +
-      '<button class="tab ' + (tab === 'check' ? 'active' : '') + '" type="button" data-go="trial/check">匹配检查</button>' +
-      '<button class="tab ' + (tab === 'result' ? 'active' : '') + '" type="button" data-go="trial/result">结果分析</button></div>' +
-      body + footNote() + '</section>'
+    return d
   }
 
-  /* ---------------- 页面：资料与交接 ---------------- */
-  function pageDocs(sub) {
-    if (sub === 'summary') return pageSummary()
-    var p = profile()
-    return '<section class="page">' + pageHead('资料与交接', '报告与记录只抄名称、日期和存放位置；结论以原件为准') +
-      '<div class="list">' + (p.docs.length ? p.docs.map(function (f) {
-        return '<div class="row"><div class="row-main"><div class="row-title">' + esc(f.name) + '</div>' +
-          '<div class="row-meta">' + esc(f.date) + ' · ' + esc(f.kind) + ' · 存放：' + esc(f.place) + '</div></div>' +
-          '<div class="row-actions"><button class="more" type="button" aria-label="更多" data-act="edit-doc" data-id="' + esc(f.id) + '">⋯</button></div></div>'
-      }).join('') : '<div class="empty">还没有资料记录</div>') + '</div>' +
-      '<div class="note">报告导入与自动提取（MinerU）本版未接入：按钮禁用并说明原因，不用假解析结果占位。</div>' +
-      '<div class="card-actions" style="margin-top:8px">' +
-      '<button class="btn btn-sm" type="button" disabled title="本演示未接入解析服务">导入报告（未接入）</button>' +
-      '<button class="btn btn-sm btn-primary" type="button" data-go="docs/summary">生成交接摘要</button></div>' +
-      footNote() + '</section>'
-  }
-  function summaryText() {
-    var p = profile()
-    var lines = []
-    lines.push('# 就诊交接摘要（合成示例）')
-    lines.push('')
-    lines.push('- 称呼：' + p.subject)
-    lines.push('- 谁在记录：' + p.reporter)
-    lines.push('- 生成时间：' + new Date().toLocaleString('zh-CN'))
-    lines.push('')
-    lines.push('## 最近的观察记录')
-    p.obs.slice(-5).forEach(function (o) {
-      lines.push('- ' + o.date + '：呕吐 ' + o.vomit + ' 次/日；排气 ' + o.flatus + '；排便 ' + o.stool +
-        '；腹胀 ' + o.bloat + '；进食 ' + o.oral)
-    })
-    lines.push('')
-    lines.push('## 最近的引流记录')
-    p.drain.slice(-3).forEach(function (d) {
-      lines.push('- ' + d.date + '：' + d.kind + ' ' + d.amount + ' mL，' + d.look)
-    })
-    lines.push('')
-    lines.push('## 想和团队讨论的问题')
-    p.goals.forEach(function (q) { lines.push('- ' + q.text + (q.done ? '（已问过）' : '') ) })
-    lines.push('')
-    lines.push('## 说明')
-    lines.push('- 以上均为照护者记录的事实与原文，不含判断、分级或处置意见。')
-    lines.push('- 医学名称与结论请以病历原件为准。')
-    return lines.join('\n')
-  }
-  function pageSummary() {
-    var text = summaryText()
-    return '<section class="page">' + pageHead('交接摘要', '只列事实与来源；不写判断、不写处置、不写分数') +
-      '<div class="card"><div class="card-head"><h3 class="card-title">预览</h3><span class="card-meta">合成示例</span></div>' +
-      '<pre class="note" style="white-space:pre-wrap;font-family:inherit">' + esc(text) + '</pre>' +
-      '<div class="card-actions">' +
-      '<button class="btn btn-primary" type="button" data-act="export-summary">导出为 Markdown 文件</button>' +
-      '<button class="btn" type="button" data-act="copy-summary">复制全文</button>' +
-      '<button class="btn btn-ghost" type="button" data-go="dash">回到看板</button></div></div>' +
-      '<div class="note">导出的是真实文件（.md）；是否带去就诊由你决定。</div>' + footNote() + '</section>'
-  }
-
-  /* ---------------- 页面：设置 ---------------- */
-  function pageSettings() {
-    var p = profile()
-    return '<section class="page">' + pageHead('设置', '配置目录、档案与显示偏好') +
-      '<div class="card"><div class="card-head"><h3 class="card-title">配置目录</h3>' +
-      '<span class="card-meta"><span class="chip chip-warn">未接入</span></span></div>' +
-      '<div class="card-body">演示原型不读写磁盘。真实版本会调用宿主目录选择器，并拒绝主目录、桌面、下载根与临时目录；' +
-      '服务端会二次校验。现在点按钮只会给出说明。</div>' +
-      '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="pick-dir">选择目录（演示）</button></div></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">档案</h3>' +
-      '<span class="card-meta">当前：' + esc(p.subject) + '（合成）</span></div>' +
-      '<div class="card-body">演示里有两份合成档案：A 刚确诊、记录少；B 长期随访、记录多。切换会整页联动。</div>' +
-      '<div class="card-actions"><button class="btn btn-sm" type="button" data-act="switch-profile">切换档案</button>' +
-      '<button class="btn btn-sm" type="button" data-act="add-subject">＋ 新建档案</button></div></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">风格</h3>' +
-      '<span class="card-meta">默认 C · 可切换</span></div>' +
-      '<div class="style-picker">' +
-      styleOpt('A', '清爽白', '白底、细边框、信息密度高') +
-      styleOpt('B', '暖纸感', '米色底、暖灰字、适合夜间') +
-      styleOpt('C', '安心绿（当前默认）', '低饱和绿、卡片分明、按钮克制') +
-      '</div></div>' +
-      '<div class="card" style="margin-top:12px"><div class="card-head"><h3 class="card-title">关于</h3></div>' +
-      '<div class="card-body">版本 ' + esc(VERSION) + ' · 演示原型（M2 前）<br>' +
-      '只做信息整理与就诊准备，不做判断；医学内容未过临床审核。</div></div>' +
-      footNote() + '</section>'
-  }
-  function styleOpt(k, name, desc) {
-    return '<button class="style-opt ' + (state.style === k ? 'active' : '') + '" type="button" data-act="set-style" data-style="' + k + '">' +
-      '<strong>' + esc(k) + ' · ' + esc(name) + '</strong>' + esc(desc) + '</button>'
-  }
-
-  /* ---------------- 渲染 ---------------- */
-  function render() {
-    var r = parseHash()
-    state.route = r.route
-    state.sub = r.sub
-    setNav()
-    var html = ''
-    switch (r.route) {
-      case 'dash': html = pageDash(); break
-      case 'help': html = pageHelp(r.sub); break
-      case 'episode': html = pageEpisode(r.sub); break
-      case 'observe': html = pageObserve(r.sub); break
-      case 'intake': html = pageIntake(r.sub); break
-      case 'imaging': html = pageImaging(r.sub); break
-      case 'labs': html = pageLabs(r.sub); break
-      case 'goals': html = pageGoals(r.sub); break
-      case 'chart': html = pageChart(); break
-      case 'trial': html = pageTrial(r.sub); break
-      case 'docs': html = pageDocs(r.sub); break
-      case 'settings': html = pageSettings(); break
-      default: html = pageDash()
+  function swimColor(kind) {
+    var map = {
+      mbo_episode: '#c05621',
+      ng_peg_decompression: '#0f6b63',
+      triad_palliative: '#1f7a8c',
+      sems_colonic_stent: '#4f46e5',
+      home_tpn_support: '#2b6cb0'
     }
-    $('main').innerHTML = html
-    $('statusLine').textContent = '演示原型 · ' + navLabel(r.route) + (r.sub ? ' · ' + (SUB_LABELS[r.sub] || r.sub) : '') + ' · 未接宿主 · 未过临床审核'
-    window.scrollTo(0, 0)
+    return map[kind] || '#4a6b65'
   }
-  function navLabel(k) {
-    var hit = NAV.filter(function (n) { return n.key === k })[0]
-    return hit ? hit.label : ''
+
+  function courseKindLabel(kind) {
+    var map = {
+      mbo_episode: '梗阻发作事件（独立留痕）',
+      ng_peg_decompression: 'NG 鼻胃管 / 姑息减压 PEG 引流',
+      triad_palliative: '奥曲肽 / 止吐 / 激素三联对症支持',
+      sems_colonic_stent: '结肠自膨式金属支架（SEMS）置入/随访',
+      home_tpn_support: '家庭肠外营养（TPN）/ 静脉补液支持',
+      other: '其他照护事件'
+    }
+    return map[kind] || kind || '病程事件'
   }
-  function setNav() {
-    var items = document.querySelectorAll('.nav-item')
-    for (var i = 0; i < items.length; i++) {
-      items[i].classList.toggle('active', items[i].getAttribute('data-nav') === state.route)
+
+  function showToast(msg) {
+    var el = $('#toast')
+    if (!el) return
+    el.textContent = msg
+    el.classList.add('show')
+    clearTimeout(showToast._t)
+    showToast._t = setTimeout(function () { el.classList.remove('show') }, 2600)
+  }
+
+  function downloadMarkdown(name, text) {
+    try {
+      var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+      var url = URL.createObjectURL(blob)
+      var a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(function () { URL.revokeObjectURL(url) }, 1500)
+      showToast('已导出文件：' + name)
+    } catch (e) {
+      showToast('导出失败，请复制正文保存')
     }
   }
 
-  /* ---------------- 弹窗（固定外壳） ---------------- */
-  var modalReturn = null
-  function openModal(title, bodyHtml, footHtml) {
-    modalReturn = document.activeElement
-    $('modalTitle').textContent = title
-    $('modalBody').innerHTML = bodyHtml
-    $('modalFoot').innerHTML = footHtml || '<button class="btn" type="button" data-act="close-modal">取消</button>'
-    $('modal').hidden = false
-    var first = $('modalBody').querySelector('input,textarea,select')
-    if (first) first.focus()
-  }
-  function closeModal() {
-    $('modal').hidden = true
-    if (modalReturn && modalReturn.focus) modalReturn.focus()
-    modalReturn = null
-  }
-  function field(label, inner) { return '<label class="field"><span class="label">' + esc(label) + '</span>' + inner + '</label>' }
-
-  function obsForm() {
-    return '<div class="form">' +
-      field('日期', '<input class="input" id="f-date" type="date" value="' + new Date().toISOString().slice(0, 10) + '">') +
-      '<div class="form-row">' +
-      field('呕吐次数（次/日）', '<input class="num" id="f-vomit" type="number" inputmode="numeric" min="0" step="1" value="0">') +
-      field('排气', '<select class="select" id="f-flatus"><option>有</option><option>无</option><option>未观察</option></select>') +
-      '</div>' +
-      '<div class="form-row">' +
-      field('排便', '<select class="select" id="f-stool"><option>无</option><option>少量</option><option>有</option><option>未观察</option></select>') +
-      field('腹胀（自述）', '<select class="select" id="f-bloat"><option>无（自述）</option><option>轻度（自述）</option><option>中度（自述）</option><option>明显（自述）</option></select>') +
-      '</div>' +
-      field('进食耐受（照护者原话）', '<input class="input" id="f-oral" type="text" placeholder="例如：半流食半碗">') +
-      '</div>'
-  }
-  function addObs() {
-    openModal('记一条观察', obsForm(),
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-obs">保存这一条</button>')
-  }
-  function saveObs() {
-    var p = profile()
-    var o = {
-      id: 'O-' + (++state.seq),
-      date: $('f-date').value || new Date().toISOString().slice(0, 10),
-      vomit: Number($('f-vomit').value || 0),
-      flatus: $('f-flatus').value,
-      stool: $('f-stool').value,
-      bloat: $('f-bloat').value,
-      oral: $('f-oral').value || ''
-    }
-    p.obs.push(o)
-    closeModal()
-    render()
-    toast('已添加 1 条（演示，刷新后回到初始示例）')
-  }
-  function addDrain() {
-    openModal('记一条引流',
-      '<div class="form">' +
-      field('日期', '<input class="input" id="f-ddate" type="date" value="' + new Date().toISOString().slice(0, 10) + '">') +
-      field('方式', '<select class="select" id="f-kind"><option>胃管</option><option>引流袋</option><option>其他（原文）</option></select>') +
-      field('引流量（mL）', '<input class="num" id="f-amount" type="number" inputmode="numeric" min="0" step="10">') +
-      field('性状（原文）', '<input class="input" id="f-look" type="text" placeholder="照抄护理记录上的描述">') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-drain">保存这一条</button>')
-  }
-  function saveDrain() {
-    var p = profile()
-    p.drain.push({
-      id: 'D-' + (++state.seq),
-      date: $('f-ddate').value || new Date().toISOString().slice(0, 10),
-      kind: $('f-kind').value,
-      amount: Number($('f-amount').value || 0),
-      look: $('f-look').value || ''
-    })
-    closeModal()
-    render()
-    toast('已添加 1 条引流记录（演示）')
-  }
-  function addGoal() {
-    openModal('加一个问题',
-      '<div class="form">' + field('想问的问题（原话即可）', '<textarea class="textarea" id="f-q" rows="3"></textarea>') + '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-goal">保存</button>')
-  }
-  function saveGoal() {
-    var p = profile()
-    var t = $('f-q').value.trim()
-    if (!t) { toast('写一句话再保存'); return }
-    p.goals.push({ id: 'Q-' + (++state.seq), text: t, done: false })
-    closeModal()
-    render()
-    toast('已加 1 个问题')
-  }
-  function editEpisode(id) {
-    var p = profile()
-    var e = p.episodes.filter(function (x) { return x.id === id })[0]
-    if (!e) return
-    openModal('改这一条（' + e.id + '）',
-      '<div class="form">' +
-      field('开始日期', '<input class="input" id="f-estart" type="date" value="' + esc(e.start) + '">') +
-      field('结束日期（可空）', '<input class="input" id="f-eend" type="date" value="' + esc(e.end) + '">') +
-      field('地点', '<input class="input" id="f-eplace" type="text" value="' + esc(e.place) + '">') +
-      field('经过（原话）', '<textarea class="textarea" id="f-esum" rows="3">' + esc(e.summary) + '</textarea>') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-episode" data-id="' + esc(id) + '">保存新版本</button>')
-  }
-  function saveEpisode(id) {
-    var p = profile()
-    var e = p.episodes.filter(function (x) { return x.id === id })[0]
-    if (!e) return
-    e.start = $('f-estart').value || e.start
-    e.end = $('f-eend').value || ''
-    e.place = $('f-eplace').value || e.place
-    e.summary = $('f-esum').value || e.summary
-    closeModal(); render(); toast('已保存为新的版本（旧值仍可在原记录看到）')
-  }
-  function editObs(id) {
-    var p = profile()
-    var o = p.obs.filter(function (x) { return x.id === id })[0]
-    if (!o) return
-    openModal('改这一条（' + o.id + '）',
-      '<div class="form">' +
-      field('日期', '<input class="input" id="f-odate" type="date" value="' + esc(o.date) + '">') +
-      field('呕吐次数（次/日）', '<input class="num" id="f-ovomit" type="number" inputmode="numeric" min="0" value="' + o.vomit + '">') +
-      field('进食耐受（原话）', '<input class="input" id="f-ooral" type="text" value="' + esc(o.oral) + '">') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-obs2" data-id="' + esc(id) + '">保存新版本</button>')
-  }
-  function saveObs2(id) {
-    var p = profile()
-    var o = p.obs.filter(function (x) { return x.id === id })[0]
-    if (!o) return
-    o.date = $('f-odate').value || o.date
-    o.vomit = Number($('f-ovomit').value || 0)
-    o.oral = $('f-ooral').value || ''
-    closeModal(); render(); toast('已保存为新的版本')
-  }
-  function editDrain(id) {
-    var d = profile().drain.filter(function (x) { return x.id === id })[0]
-    if (!d) return
-    openModal('改这一条（' + d.id + '）',
-      '<div class="form">' +
-      field('日期', '<input class="input" id="f-ddate2" type="date" value="' + esc(d.date) + '">') +
-      field('引流量（mL）', '<input class="num" id="f-damount2" type="number" inputmode="numeric" min="0" value="' + d.amount + '">') +
-      field('性状（原文）', '<input class="input" id="f-dlook2" type="text" value="' + esc(d.look) + '">') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-drain2" data-id="' + esc(id) + '">保存新版本</button>')
-  }
-  function saveDrain2(id) {
-    var d = profile().drain.filter(function (x) { return x.id === id })[0]
-    if (!d) return
-    d.date = $('f-ddate2').value || d.date
-    d.amount = Number($('f-damount2').value || 0)
-    d.look = $('f-dlook2').value || d.look
-    closeModal(); render(); toast('已保存为新的版本')
-  }
-  function editGoal(id) {
-    var q = profile().goals.filter(function (x) { return x.id === id })[0]
-    if (!q) return
-    openModal('改这一条（' + q.id + '）',
-      '<div class="form">' + field('问题', '<textarea class="textarea" id="f-q2" rows="3">' + esc(q.text) + '</textarea>') + '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-goal2" data-id="' + esc(id) + '">保存新版本</button>')
-  }
-  function saveGoal2(id) {
-    var q = profile().goals.filter(function (x) { return x.id === id })[0]
-    if (!q) return
-    q.text = $('f-q2').value || q.text
-    closeModal(); render(); toast('已保存为新的版本')
-  }
-  function editPrefs() {
-    openModal('改这一条（我们在意的事）',
-      '<div class="form">' + field('原话', '<textarea class="textarea" id="f-prefs" rows="4">' + esc(profile().prefs) + '</textarea>') + '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-prefs">保存新版本</button>')
-  }
-  function ctForm(rec) {
-    rec = rec || { date: new Date().toISOString().slice(0, 10), kind: '腹部 CT（增强）', place: '', finding: '', films: '' }
-    return '<div class="form">' +
-      field('日期', '<input class="input" id="f-ctdate" type="date" value="' + esc(rec.date) + '">') +
-      field('检查', '<select class="select" id="f-ctkind"><option>腹部 CT（增强）</option><option>腹部 CT（平扫）</option><option>腹部立位平片</option><option>其他（原文）</option></select>') +
-      field('机构', '<input class="input" id="f-ctplace" type="text" value="' + esc(rec.place) + '" placeholder="医院/科室">') +
-      field('报告结论（只照抄原文）', '<textarea class="textarea" id="f-ctfind" rows="3">' + esc(rec.finding) + '</textarea>') +
-      field('原片/报告存放', '<input class="input" id="f-ctfilms" type="text" value="' + esc(rec.films) + '" placeholder="例如：文件袋、手机相册">') +
-      '</div>'
-  }
-  function addCt() {
-    openModal('记一份检查', ctForm(null),
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-ct">保存</button>')
-  }
-  function editCt(id) {
-    var r = profile().ct.filter(function (x) { return x.id === id })[0]
-    if (!r) return
-    openModal('改这一条（' + r.id + '）', ctForm(r),
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-ct2" data-id="' + esc(id) + '">保存新版本</button>')
-  }
-  function saveCt(isEdit, id) {
-    var p = profile()
-    var rec = isEdit ? p.ct.filter(function (x) { return x.id === id })[0] : null
-    if (!rec) { rec = { id: 'CT-' + (++state.seq) }; p.ct.push(rec) }
-    rec.date = $('f-ctdate').value || rec.date
-    rec.kind = $('f-ctkind').value
-    rec.place = $('f-ctplace').value
-    rec.finding = $('f-ctfind').value
-    rec.films = $('f-ctfilms').value
-    closeModal(); render(); toast(isEdit ? '已保存为新的版本' : '已添加 1 份检查（演示）')
-  }
-  function addLab() {
-    var today = new Date().toISOString().slice(0, 10)
-    openModal('抄一次化验',
-      '<div class="form">' +
-      field('采样日期', '<input class="input" id="f-ldate" type="date" value="' + today + '">') +
-      '<div class="form-row">' +
-      field('CRP（mg/L）', '<input class="num" id="f-lcrp" type="number" inputmode="decimal" step="0.1">') +
-      field('WBC（×10⁹/L）', '<input class="num" id="f-lwbc" type="number" inputmode="decimal" step="0.1">') +
-      '</div><div class="form-row">' +
-      field('ANC（×10⁹/L）', '<input class="num" id="f-lanc" type="number" inputmode="decimal" step="0.1">') +
-      field('PCT（ng/mL）', '<input class="num" id="f-lpct" type="number" inputmode="decimal" step="0.01">') +
-      '</div>' +
-      field('来源（医院/科室）', '<input class="input" id="f-lsource" type="text" placeholder="报告单上的机构">') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-lab">保存</button>')
-  }
-  function saveLab() {
-    var p = profile()
-    p.labs.push({
-      id: 'L-' + (++state.seq),
-      date: $('f-ldate').value || new Date().toISOString().slice(0, 10),
-      crp: $('f-lcrp').value === '' ? null : Number($('f-lcrp').value),
-      wbc: $('f-lwbc').value === '' ? null : Number($('f-lwbc').value),
-      anc: $('f-lanc').value === '' ? null : Number($('f-lanc').value),
-      pct: $('f-lpct').value === '' ? null : Number($('f-lpct').value),
-      source: $('f-lsource').value || '（未填来源）'
-    })
-    closeModal(); render(); toast('已抄 1 次化验（未填项保持空）')
-  }
-  function addWeight() {
-    openModal('记一次体重',
-      '<div class="form">' +
-      field('日期', '<input class="input" id="f-wdate" type="date" value="' + new Date().toISOString().slice(0, 10) + '">') +
-      field('体重（kg）', '<input class="num" id="f-wkg" type="number" inputmode="decimal" step="0.1">') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-weight">保存</button>')
-  }
-  function saveWeight() {
-    var kg = $('f-wkg').value
-    if (!kg) { toast('填一个体重数字'); return }
-    profile().weight.push({ date: $('f-wdate').value || new Date().toISOString().slice(0, 10), kg: Number(kg) })
-    closeModal(); render(); toast('已记 1 次体重（演示）')
-  }
-  function addSupport() {
-    openModal('记一段营养支持',
-      '<div class="form">' +
-      field('开始日期', '<input class="input" id="f-nfrom" type="date" value="' + new Date().toISOString().slice(0, 10) + '">') +
-      field('结束日期（进行中可空）', '<input class="input" id="f-nto" type="date">') +
-      field('方式（照抄医嘱）', '<select class="select" id="f-nmode"><option>肠内营养（原文）</option><option>肠外营养（原文）</option><option>口服营养补充（原文）</option><option>其他（原文）</option></select>') +
-      field('医嘱或随访单原文', '<textarea class="textarea" id="f-ndetail" rows="3"></textarea>') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-support">保存</button>')
-  }
-  function saveSupport() {
-    profile().support.push({
-      id: 'N-' + (++state.seq),
-      from: $('f-nfrom').value || new Date().toISOString().slice(0, 10),
-      to: $('f-nto').value || '',
-      mode: $('f-nmode').value,
-      detail: $('f-ndetail').value || '（未写原文）'
-    })
-    closeModal(); render(); toast('已记 1 段营养支持')
-  }
-  function addEpisode() {
-    openModal('记一次发作',
-      '<div class="form">' +
-      field('开始日期', '<input class="input" id="f-nes" type="date" value="' + new Date().toISOString().slice(0, 10) + '">') +
-      field('地点', '<select class="select" id="f-nplace"><option>居家</option><option>急诊</option><option>住院</option></select>') +
-      field('经过（原话）', '<textarea class="textarea" id="f-nsum" rows="3"></textarea>') +
-      '</div>',
-      '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-      '<button class="btn btn-primary" type="button" data-act="save-episode-new">保存</button>')
-  }
-  function saveNewEpisode() {
-    var p = profile()
-    p.episodes.push({
-      id: 'E-' + (++state.seq),
-      start: $('f-nes').value || new Date().toISOString().slice(0, 10),
-      end: '',
-      place: $('f-nplace').value,
-      summary: $('f-nsum').value || '（未写经过）',
-      note: ''
-    })
-    closeModal(); render(); toast('已记一次发作')
-  }
-
-  /* ---------------- 疾病概要整页 ---------------- */
-  var pvOpen = false
-  function openPrimer() {
-    pvOpen = true
-    $('pv').hidden = false
-    $('pvBody').innerHTML = primerHtml()
-    history.pushState({ pv: true }, '', location.hash)
-    $('pvBack').focus()
-  }
-  function closePrimer(useHistory) {
-    if (!pvOpen) return
-    pvOpen = false
-    $('pv').hidden = true
-    $('primerBtn').focus()
-    if (useHistory) history.back()
-  }
-  function primerHtml() {
-    return '<div class="pv-body">' +
-      '<section class="pv-section"><h2 class="pv-h2">定义</h2>' +
-      '<p class="pv-p">恶性肠梗阻通常指由恶性肿瘤或其治疗相关的机械性或功能性因素导致的肠内容物通过受阻。具体定义与诊断口径以临床资料为准，本页只作名词解释。【待核】</p></section>' +
-      '<section class="pv-section"><h2 class="pv-h2">医学资料规范和指南情况</h2>' +
-      '<p class="pv-p">已核对的来源：登记册初筛提到 ESGE 2020（仅覆盖结肠支架方向）。中文共识、国际共识定义的原文尚未取得，相关段落留空。【待核】</p></section>' +
-      '<section class="pv-section"><h2 class="pv-h2">目前治疗全景概要</h2>' +
-      '<p class="pv-p">公开资料里通常围绕减压（胃管、引流）、支架、手术与姑息照护展开，具体到个人由治疗团队决定。本台只用于准备提问和记录事实，不给方案排序。【待核】</p></section>' +
-      '<section class="pv-section"><h2 class="pv-h2">发展趋势</h2>' +
-      '<p class="pv-p">登记库检索（2026-11-27）显示「招募中」的研究很少，命中条目里还混有胆道梗阻等其他方向。趋势段落待补来源。【待核】</p></section>' +
-      '<div class="card-actions"><button class="btn" type="button" data-act="discuss-primer">和 AI 讨论这个</button></div>' +
-      '<p class="hint">本页只解释名词，不构成判断，也不替代医生的解释。</p>' +
-      '</div>'
-  }
-
-  /* ---------------- 导出与复制 ---------------- */
-  function download(name, text) {
-    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
-    var url = URL.createObjectURL(blob)
-    var a = document.createElement('a')
-    a.href = url
-    a.download = name
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    setTimeout(function () { URL.revokeObjectURL(url) }, 1500)
-  }
-  function copyText(text) {
+  function copyPlainText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { toast('已复制') }, function () { toast('复制失败，请手动选择文本') })
-    }
-    toast('当前环境不支持自动复制，请手动选择文本')
-  }
-
-  /* ---------------- 事件 ---------------- */
-  document.addEventListener('click', function (ev) {
-    var navHit = ev.target.closest('[data-nav]')
-    if (navHit) { go(navHit.getAttribute('data-nav')); return }
-    var t = ev.target.closest('[data-go],[data-act]')
-    if (!t) return
-    var goTo = t.getAttribute('data-go')
-    if (goTo) {
-      var parts = goTo.split('/')
-      go(parts[0], parts[1] || '')
+      navigator.clipboard.writeText(text).then(function () {
+        showToast('已复制到剪贴板')
+      }, function () {
+        showToast('复制受限，请手动选择文本复制')
+      })
       return
     }
-    var act = t.getAttribute('data-act')
-    switch (act) {
-      case 'discuss': draft(discussFacts(t.getAttribute('data-page'))); break
-      case 'discuss-primer': draft('我想弄明白恶性肠梗阻的基本概念。以下是我这边的记录：' + briefFacts() + '。请只做名词解释，不要给处置意见。'); break
-      case 'ai-example': draft(t.getAttribute('data-prompt') || ''); break
-      case 'switch-profile': state.profile = state.profile === 'A' ? 'B' : 'A'; render(); toast('已切换档案（合成）'); break
-      case 'add-obs': addObs(); break
-      case 'save-obs': saveObs(); break
-      case 'add-drain': addDrain(); break
-      case 'save-drain': saveDrain(); break
-      case 'add-ct': addCt(); break
-      case 'save-ct': saveCt(false); break
-      case 'edit-ct': editCt(t.getAttribute('data-id')); break
-      case 'save-ct2': saveCt(true, t.getAttribute('data-id')); break
-      case 'add-lab': addLab(); break
-      case 'save-lab': saveLab(); break
-      case 'add-weight': addWeight(); break
-      case 'save-weight': saveWeight(); break
-      case 'add-support': addSupport(); break
-      case 'save-support': saveSupport(); break
-      case 'toggle-series': {
-        var key = t.getAttribute('data-key')
-        state.series[key] = !state.series[key]
-        saveUi(); render()
-        break
-      }
-      case 'flip-card': { var mc = t.closest('.mcard'); if (mc) { var on = mc.classList.toggle('flipped'); mc.setAttribute('aria-pressed', on ? 'true' : 'false') } break }
-      case 'add-goal': addGoal(); break
-      case 'save-goal': saveGoal(); break
-      case 'add-episode': addEpisode(); break
-      case 'save-episode-new': saveNewEpisode(); break
-      case 'edit-episode': editEpisode(t.getAttribute('data-id')); break
-      case 'save-episode': saveEpisode(t.getAttribute('data-id')); break
-      case 'edit-obs': editObs(t.getAttribute('data-id')); break
-      case 'save-obs2': saveObs2(t.getAttribute('data-id')); break
-      case 'edit-drain': editDrain(t.getAttribute('data-id')); break
-      case 'save-drain2': saveDrain2(t.getAttribute('data-id')); break
-      case 'edit-goal': editGoal(t.getAttribute('data-id')); break
-      case 'save-goal2': saveGoal2(t.getAttribute('data-id')); break
-      case 'toggle-goal': {
-        var q = profile().goals.filter(function (x) { return x.id === t.getAttribute('data-id') })[0]
-        if (q) { q.done = !q.done; render() }
-        break
-      }
-      case 'edit-prefs': editPrefs(); break
-      case 'save-prefs': profile().prefs = $('f-prefs').value; closeModal(); render(); toast('已保存'); break
-      case 'edit-trial': openModal('补一项记录',
-        '<div class="form">' + field('体力评分（由医生填写，照抄）', '<input class="input" id="f-ecog" type="text" placeholder="例如：1">') + '</div>',
-        '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-        '<button class="btn btn-primary" type="button" data-act="save-trial">保存</button>'); break
-      case 'save-trial': closeModal(); toast('演示态：未写入（真实版进 SQLite）'); break
-      case 'close-modal': closeModal(); break
-      case 'copy-signs': copyText(SOS_SIGNS.map(function (s, i) { return (i + 1) + '. ' + s }).join('\n')); break
-      case 'copy-handoff': copyText(handoffText()); break
-      case 'export-handoff': download('急诊交接卡-合成示例.md', handoffText()); break
-      case 'copy-summary': copyText(summaryText()); break
-      case 'export-summary': download('就诊交接摘要-合成示例.md', summaryText()); break
-      case 'pick-dir': toast('演示态未接入宿主目录选择器；真实版会调用并做二次校验'); break
-      case 'add-subject': openModal('新建档案（演示）',
-        '<div class="form">' + field('称呼（不写真实姓名）', '<input class="input" id="f-new-name" type="text" placeholder="例如：王女士">') +
-        field('谁在记录', '<select class="select" id="f-new-rep"><option>本人</option><option>家属代记</option></select>') + '</div>',
-        '<button class="btn" type="button" data-act="close-modal">取消</button>' +
-        '<button class="btn btn-primary" type="button" data-act="save-subject">保存</button>'); break
-      case 'save-subject': closeModal(); toast('演示态：未落库（真实版会写入 SQLite）'); break
-      case 'set-style': state.style = t.getAttribute('data-style'); saveUi(); applyStyle(); render(); toast('已切换风格（演示）'); break
-      default: break
-    }
-  })
+    showToast('当前环境不支持自动复制，请手动选择文本')
+  }
 
-  function handoffText() {
-    var p = profile()
-    var last = p.obs[p.obs.length - 1]
-    var lines = ['# 急诊交接卡（合成示例）', '', '- 称呼：' + p.subject, '- 谁在记录：' + p.reporter,
-      '- 最近一次发作：' + (p.episodes.length ? p.episodes[p.episodes.length - 1].start + ' ' + p.episodes[p.episodes.length - 1].summary : '未填'),
-      '- 最近的观察：' + (last ? last.date + ' 呕吐 ' + last.vomit + ' 次，排气 ' + last.flatus + '，排便 ' + last.stool : '未填'),
-      '- 正在用的药：以药盒原文照抄（本表不填建议）', '',
-      '说明：以上为照护者记录的事实，不含判断；医学名称与结论以病历原件为准。']
+  function postDraftToAgent(prompt) {
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: 'malignant-bowel-obstruction:agent-draft', prompt: prompt }, window.location.origin)
+      showToast('已将脱敏复诊草稿发送到右侧 AI 会话（只填不自动发送）')
+      return
+    }
+    var pane = $('#agent-pane'), inp = $('#agent-input')
+    if (pane) pane.classList.remove('collapsed')
+    if (inp) { inp.value = prompt; inp.focus() }
+    showToast('脱敏草稿已填入 AI 演示坞输入框（已排除私密记录）')
+  }
+
+  function buildEmergencyHandoffText(prof, blankMode) {
+    if (blankMode || !prof || prof.id === 'empty') {
+      return [
+        '# 恶性肠梗阻急诊交接卡（空白速填版 · 不依赖建档）',
+        '',
+        '- 患者称呼 / 年龄：________________',
+        '- 陪同记录人及电话：________________',
+        '- 已知原发肿瘤与既往手术/支架史（照病历原话填）：________________',
+        '- 本次急诊表现（勾选）：[ ] 剧烈持续腹痛/腹硬  [ ] 频繁或粪臭/血性呕吐  [ ] >24h无排气排便腹胀加重  [ ] 高热寒战',
+        '- 最近一次呕吐次数与性状：________________',
+        '- 当前管路（鼻胃管 NG / 减压 PEG / 结肠支架 SEMS / PICC / 输液港）：________________',
+        '- 当前在用止痛/止吐/奥曲肽/抗凝药（照药盒原话填）：________________',
+        '',
+        '说明：本卡仅供家属向急诊分诊医护快速陈述客观观察事实，不含任何诊断、分级或处置结论。'
+      ].join('\n')
+    }
+    var symList = filterPublicRecords(prof.bowelSymptomLogs)
+    var lastSym = symList[symList.length - 1]
+    var drList = filterPublicRecords(prof.decompressionDrainLogs)
+    var lastDr = drList[drList.length - 1]
+    var trList = filterPublicRecords(prof.treatments)
+    var lastEp = trList[trList.length - 1]
+    var meds = filterPublicRecords(prof.meds)
+    return [
+      '# 恶性肠梗阻急诊交接卡（客观观察事实 · 已排除私密记录）',
+      '',
+      '- 称呼：' + prof.name + (prof.ageYears != null ? '（' + prof.ageYears + '岁）' : ''),
+      '- 记录主体：' + (prof.reporterRole || '本人/家属代记'),
+      '- 原发肿瘤病历原话：' + (prof.primaryTumorVerbatim || '【按病历原件核对】'),
+      '- 既往梗阻/支架/减压病历原话：' + (prof.mboSubtypeVerbatim || '【按病历原件核对】'),
+      '- 最近一次事件记录：' + (lastEp ? (lastEp.startDate + ' · ' + lastEp.title + '（' + (lastEp.statusText || '') + '）') : '暂无记录'),
+      '- 最近一次排气排便与呕吐记录：' + (lastSym ? (lastSym.loggedOn + ' · 呕吐 ' + (lastSym.vomitingDailyCount != null ? lastSym.vomitingDailyCount : '—') + ' 次/日（' + (lastSym.vomitusLookVerbatim || '—') + '）· 排气「' + (lastSym.flatusStateText || '—') + '」· 排便「' + (lastSym.stoolStateText || '—') + '」· 腹围 ' + fmtNum(lastSym.abdominalGirthCm, 1) + ' cm') : '暂无记录'),
+      '- 最近减压管路记录：' + (lastDr ? (lastDr.loggedOn + ' · ' + (lastDr.drainRoute || '—') + (lastDr.ngPegDrainageMl != null ? ' ' + lastDr.ngPegDrainageMl + ' mL/d' : '') + ' · ' + (lastDr.drainColorVerbatim || '')) : '当前无外置减压管路记录'),
+      '- 当前处方药抄录：' + (meds.length ? meds.map(function (m) { return m.name + '（' + (m.schedule || '') + '）' }).join('；') : '以随身药盒原件为准'),
+      '',
+      '说明：以上均为患者或照护者记录的客观事实与病历原话，已过滤全部私密记录，不含诊断或处置意见。'
+    ].join('\n')
+  }
+
+  function buildVisitDraft(prof) {
+    var lines = [
+      '【小通宝 MboPal · 恶性肠梗阻（CX-005）门诊交接客观摘要（已排除全部私密记录）】',
+      '患者：' + prof.name + (prof.ageYears != null ? '（' + prof.ageYears + '岁 · ' + (prof.reporterRole || '') + '）' : ''),
+      '原发肿瘤原话：' + (prof.primaryTumorVerbatim || '未登记'),
+      '梗阻与减压/支架原话：' + (prof.mboSubtypeVerbatim || '未登记'),
+      '最新核心观察与化验指标：'
+    ]
+    var keys = [
+      'BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'VOMITING_DAILY_COUNT',
+      'ABDOMINAL_GIRTH_CM', 'NG_PEG_DRAINAGE_ML', 'OCTREOTIDE_ADHERENCE_PCT',
+      'ORAL_DIET_STEP_GRADE', 'TPN_INFUSION_VOLUME_ML', 'BODY_WEIGHT_KG',
+      'URINE_OUTPUT_24H_ML', 'SERUM_POTASSIUM_MMOL', 'CRP_LEVEL_MGL',
+      'SEMS_STOOL_PASSAGE_DAYS', 'CT_BOWEL_DILATION_MM'
+    ]
+    for (var i = 0; i < keys.length; i++) {
+      var d = defOf(keys[i])
+      var rows = labsFor(prof, keys[i], 'all')
+      var last = rows[rows.length - 1]
+      if (d && last) lines.push('- ' + shortTitleOf(d) + '：' + fmtNum(last.value, d.decimals) + ' ' + d.unit + '（' + last.date + '）')
+    }
+    var goals = filterPublicRecords(prof.careGoalQuestions).filter(function (q) { return !q.askedFlag })
+    var openQ = filterPublicRecords(prof.visitPrep).filter(function (v) { return !v.answeredOn })
+    if (goals.length || openQ.length) {
+      lines.push('待与肿瘤内科/胃肠外科/内镜/姑息团队平列讨论的问题：')
+      goals.forEach(function (g, idx) { lines.push((idx + 1) + '. ' + g.questionVerbatim) })
+      openQ.forEach(function (q, idx) { lines.push((goals.length + idx + 1) + '. ' + q.content) })
+    }
+    lines.push('请帮我将以上客观记录整理成条理清晰的复诊沟通用语（不要做是否肠梗阻的判断，不要排优劣，也不要给加减药或冲管/拔管指令）。')
     return lines.join('\n')
   }
-  function briefFacts() {
-    var p = profile()
-    var last = p.obs[p.obs.length - 1]
-    return p.subject + '；最近一次发作 ' + (p.episodes.length ? p.episodes[p.episodes.length - 1].start : '无记录') +
-      '；最近观察 ' + (last ? last.date + ' 呕吐 ' + last.vomit + ' 次、排气 ' + last.flatus : '无记录')
-  }
-  function discussFacts(page) {
-    var prefix = '我想讨论「' + navLabel(page || state.route) + '」这一页。以下是我这边的记录事实：'
-    return prefix + briefFacts() + '。请不要给处置意见，也不要判断病情。'
-  }
 
-  /* ---------------- 风格 ---------------- */
-  function applyStyle() {
-    var root = document.documentElement
-    root.setAttribute('data-style', state.style)
-    if (state.style === 'A') {
-      root.style.setProperty('--bg', '#f7f9fa')
-      root.style.setProperty('--surface', '#ffffff')
-      root.style.setProperty('--brand', '#2a6f97')
-      root.style.setProperty('--brand-soft', '#e8f1f7')
-      root.style.setProperty('--brand-ink', '#1b4f6e')
-    } else if (state.style === 'B') {
-      root.style.setProperty('--bg', '#f7f3ea')
-      root.style.setProperty('--surface', '#fffdf7')
-      root.style.setProperty('--brand', '#8a6a2f')
-      root.style.setProperty('--brand-soft', '#f3ead6')
-      root.style.setProperty('--brand-ink', '#5f4718')
-    } else {
-      root.style.setProperty('--bg', '#f6f7f5')
-      root.style.setProperty('--surface', '#ffffff')
-      root.style.setProperty('--brand', '#1f7a6a')
-      root.style.setProperty('--brand-soft', '#e6f2ee')
-      root.style.setProperty('--brand-ink', '#12564b')
+  function badgeForMetric(def, latest) {
+    if (!latest) return '<span class="tag">暂无记录</span>'
+    var v = Number(latest.value)
+    if (def.key === 'BOWEL_TRANSIT_FLATUS_GRADE') return v >= 3 ? '<span class="tag ok">3 级 · 排气排便通畅</span>' : (v === 2 ? '<span class="tag ok">2 级 · 排气通畅</span>' : (v === 1 ? '<span class="tag warn">1 级 · 仅少量排气</span>' : '<span class="tag danger">0 级 · 24h无排气便</span>'))
+    if (def.key === 'VOMITING_DISTENSION_GRADE') return v === 0 ? '<span class="tag ok">0 级 · 无吐无胀</span>' : (v === 1 ? '<span class="tag ok">1 级 · 轻度偶发</span>' : (v === 2 ? '<span class="tag warn">2 级 · 中度吐胀</span>' : '<span class="tag danger">3 级 · 重度核对红旗</span>'))
+    if (def.key === 'VOMITING_DAILY_COUNT') return v === 0 ? '<span class="tag ok">0 次/天</span>' : (v >= 4 ? '<span class="tag warn">' + v + ' 次/天 频繁</span>' : '<span class="tag">' + v + ' 次/天</span>')
+    if (def.key === 'ABDOMINAL_GIRTH_CM') return '<span class="tag">' + fmtNum(v, 1) + ' cm</span>'
+    if (def.key === 'NG_PEG_DRAINAGE_ML') return '<span class="tag">' + fmtNum(v, 0) + ' mL/天</span>'
+    if (def.key === 'STOMA_OUTPUT_ML') return v > 1500 ? '<span class="tag warn">&gt;1500 警惕脱水</span>' : '<span class="tag">' + fmtNum(v, 0) + ' mL/天</span>'
+    if (def.key === 'DRAINAGE_TUBE_PATENCY_RATE') return v >= 95 ? '<span class="tag ok">' + fmtNum(v, 0) + '% 在位顺畅</span>' : '<span class="tag warn">' + fmtNum(v, 0) + '% 核对固定</span>'
+    if (def.key === 'OCTREOTIDE_ADHERENCE_PCT' || def.key === 'ANTIEMETIC_STEROID_ADHERENCE_PCT') return v >= 90 ? '<span class="tag ok">' + fmtNum(v, 0) + '% 规律打卡</span>' : '<span class="tag">' + fmtNum(v, 0) + '%</span>'
+    if (def.key === 'RESCUE_MED_DAILY_COUNT') return v === 0 ? '<span class="tag ok">0 次解救</span>' : '<span class="tag warn">' + v + ' 次/天</span>'
+    if (def.key === 'ORAL_DIET_STEP_GRADE') {
+      var stepLabels = ['0 级 · 禁食NPO', '1 级 · 润口试饮', '2 级 · 清流质', '3 级 · 低渣半流质', '4 级 · 低渣软食']
+      return '<span class="tag ' + (v >= 2 ? 'ok' : '') + '">' + (stepLabels[v] || (v + ' 级')) + '</span>'
     }
+    if (def.key === 'SERUM_POTASSIUM_MMOL') return (v >= 3.5 && v <= 5.3) ? '<span class="tag ok">参考窗内</span>' : '<span class="tag warn">' + fmtNum(v, 2) + ' 关注血钾</span>'
+    if (def.key === 'CRP_LEVEL_MGL') return v <= 8.0 ? '<span class="tag ok">≤8.0</span>' : (v >= 40 ? '<span class="tag warn">' + fmtNum(v, 1) + ' 偏高</span>' : '<span class="tag">' + fmtNum(v, 1) + ' mg/L</span>')
+    if (def.key === 'WBC_COUNT_10E9') return v <= 9.5 ? '<span class="tag ok">参考窗内</span>' : '<span class="tag warn">' + fmtNum(v, 2) + ' 偏高</span>'
+    if (def.key === 'PCT_LEVEL_NGML') return v < 0.25 ? '<span class="tag ok">&lt;0.25</span>' : '<span class="tag warn">' + fmtNum(v, 2) + ' ng/mL</span>'
+    if (def.key === 'SEMS_STOOL_PASSAGE_DAYS') return v >= 5 ? '<span class="tag ok">' + v + ' 天/周顺畅</span>' : '<span class="tag warn">' + v + ' 天/周 关注再窄</span>'
+    if (def.key === 'CT_BOWEL_DILATION_MM') return v >= 55 ? '<span class="tag warn">' + fmtNum(v, 0) + ' mm 扩张显著</span>' : '<span class="tag">' + fmtNum(v, 0) + ' mm（原文）</span>'
+    return '<span class="tag">已记录</span>'
   }
 
-  /* 窄屏：面板改为覆盖式，清除拖动留下的内联宽度并收起 */
-  function syncNarrow() {
-    var narrow = window.innerWidth < 900
-    if (narrow) {
-      $('pane').style.width = ''
-      if (state.paneOpen) closePane()
-    } else if (state.paneOpen) {
-      $('pane').style.width = state.paneW + 'px'
-    }
-  }
-
-  /* ---------------- 拖动面板 ---------------- */
-  function initDrag() {
-    var handle = $('paneHandle'), pane = $('pane')
-    var dragging = false
-    handle.addEventListener('mousedown', function (e) {
-      dragging = true
-      e.preventDefault()
-      document.body.style.userSelect = 'none'
-    })
-    window.addEventListener('mousemove', function (e) {
-      if (!dragging) return
-      var w = window.innerWidth - e.clientX
-      w = Math.max(260, Math.min(520, w))
-      state.paneW = w
-      pane.style.width = w + 'px'
-    })
-    window.addEventListener('mouseup', function () {
-      if (!dragging) return
-      dragging = false
-      document.body.style.userSelect = ''
-      saveUi()
-    })
-  }
-
-  /* ---------------- 初始化 ---------------- */
-  function init() {
-    $('verChip').textContent = '版本 ' + VERSION
-    window.addEventListener('hashchange', render)
-    window.addEventListener('popstate', function () {
-      if (pvOpen) {
-        pvOpen = false
-        $('pv').hidden = true
-        $('primerBtn').focus()
+  function metricCardHtml(prof, def) {
+    var rows = labsFor(prof, def.key, 'all')
+    var latest = rows[rows.length - 1]
+    var prev = rows.length > 1 ? rows[rows.length - 2] : null
+    var flipped = Boolean(state.flipped[def.key])
+    var valText = latest ? fmtNum(latest.value, def.decimals) : '—'
+    var deltaText = '仅 1 条记录'
+    if (latest && prev && isFinite(latest.value) && isFinite(prev.value)) {
+      var diff = Number(latest.value) - Number(prev.value)
+      if (def.changeMode === 'pct' && Number(prev.value) !== 0) {
+        var pct = (diff / Math.abs(Number(prev.value))) * 100
+        deltaText = (diff >= 0 ? '+' : '') + pct.toFixed(1) + '% 较前次'
+      } else {
+        deltaText = (diff >= 0 ? '+' : '') + fmtNum(diff, def.decimals) + ' ' + def.unit + ' 较前次'
       }
-    })
-    $('sosBtn').addEventListener('click', function () { go('help', 'signs') })
-    $('primerBtn').addEventListener('click', openPrimer)
-    $('pvBack').addEventListener('click', function () { closePrimer(true) })
-    $('pvClose').addEventListener('click', function () { closePrimer(true) })
-    $('aiToggle').addEventListener('click', function () { state.paneOpen ? closePane() : openPane() })
-    $('paneClose').addEventListener('click', closePane)
-    $('modalClose').addEventListener('click', closeModal)
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape') return
-      if (!$('modal').hidden) { closeModal(); return }
-      if (pvOpen) { closePrimer(true); return }
-      if (state.paneOpen) { closePane() }
-    })
-    $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal() })
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter' && e.key !== ' ') return
-      var mc = e.target.closest && e.target.closest('.mcard')
-      if (!mc) return
-      e.preventDefault()
-      mc.classList.toggle('flipped')
-    })
-    initDrag()
-    window.addEventListener('resize', syncNarrow)
-    syncNarrow()
-    applyStyle()
-    saveUi()
-    if (!location.hash) location.hash = '#/dash'
-    render()
+    } else if (!latest) {
+      deltaText = '暂无该项记录（留空不补0）'
+    }
+
+    var spark = ''
+    if (rows.length >= 2 && !isDiscrete(def)) {
+      var vals = rows.map(function (r) { return Number(r.value) })
+      var minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals)
+      var span = (maxV - minV) || 1
+      var pts = rows.map(function (r, i) {
+        return { x: 8 + (i / (rows.length - 1)) * 164, y: 34 - ((Number(r.value) - minV) / span) * 26 }
+      })
+      spark = '<svg class="spark" viewBox="0 0 180 40" aria-hidden="true"><path d="' + smoothPath(pts) + '" fill="none" stroke="' + esc(def.color) + '" stroke-width="2.2" pathLength="1"/></svg>'
+    } else if (rows.length >= 1) {
+      var dots = rows.map(function (r, i) {
+        var x = rows.length === 1 ? 90 : 14 + (i / (rows.length - 1)) * 152
+        return '<circle cx="' + x.toFixed(1) + '" cy="20" r="4.5" fill="' + esc(def.color) + '"/>'
+      }).join('')
+      spark = '<svg class="spark" viewBox="0 0 180 40" aria-hidden="true">' + dots + '</svg>'
+    }
+
+    var histHtml = rows.slice(-4).reverse().map(function (r) {
+      return '<li><span>' + esc(r.date) + '</span><b>' + fmtNum(r.value, def.decimals) + ' ' + esc(def.unit) + '</b></li>'
+    }).join('') || '<li class="muted">暂无历史测量</li>'
+
+    return '<div class="flip-card' + (flipped ? ' flipped' : '') + '" data-flip="' + esc(def.key) + '">' +
+      '<div class="flip-inner">' +
+        '<div class="flip-face flip-front">' +
+          '<div class="fc-head"><span class="fc-title">' + esc(shortTitleOf(def)) + '</span>' + badgeForMetric(def, latest) + '</div>' +
+          '<div class="fc-val"><strong style="color:' + esc(def.color) + '">' + esc(valText) + '</strong><span>' + esc(def.unit) + '</span></div>' +
+          spark +
+          '<div class="fc-foot"><span>' + esc(deltaText) + '</span><span class="fc-hint">点击翻转看明细 ↻</span></div>' +
+        '</div>' +
+        '<div class="flip-face flip-back">' +
+          '<div class="fc-head"><strong>' + esc(def.title) + '</strong><span class="fc-hint">↻ 返回</span></div>' +
+          '<p class="fc-ref">' + esc(def.note || '') + '</p>' +
+          '<ul class="fc-hist">' + histHtml + '</ul>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
   }
 
-  init()
+  function renderDashboard(prof, sub) {
+    var today = data().TODAY || '2026-11-28'
+    var days = dayDiff(prof.anchorDate, today)
+    var privCount = countPrivateRecords(prof)
+    var symList = filterPublicRecords(prof.bowelSymptomLogs)
+    var lastSym = symList[symList.length - 1]
+    var rfStatus = classifyMboRedFlag(lastSym)
+
+    if (sub === 'emergency_handoff') {
+      var filledText = buildEmergencyHandoffText(prof, false)
+      var blankText = buildEmergencyHandoffText(prof, true)
+      return '<div class="redflag-banner" role="region" aria-label="立即求助信号清单">' +
+        '<div><strong>🚨 先处理眼前，再补记录：出现以下任一表现请立即拨打 120 或就近急诊</strong>' +
+        '<p>本页不依赖登录、网络、数据目录或 AI 会话；本台不做是否为肠梗阻的判断，也绝不输出「可在家继续观察」的安全排除结论。</p></div>' +
+        '<button type="button" class="btn-ghost" data-action="copy-sos-signs">复制求助信号清单</button>' +
+      '</div>' +
+      '<section class="card">' +
+        '<div class="card-head"><div><h2>照护者与患者可观察到的急诊红旗表现（MASCC / ESMO 安全边界）</h2><p>用于帮助家人向 120 或急诊分诊台快速讲清眼前事实</p></div></div>' +
+        '<ul class="list">' + SOS_SIGNS.map(function (s, idx) {
+          return '<li><div><strong>' + (idx + 1) + '. ' + esc(s) + '</strong></div></li>'
+        }).join('') + '</ul>' +
+      '</section>' +
+      '<section class="card">' +
+        '<div class="card-head"><div><h2>急诊交接卡（支持当前档案带走 / 空白速填带走）</h2><p>已自动过滤 is_private=1 私密记录；药名与病史以原件为准</p></div>' +
+        '<div class="toolbar">' +
+          '<button type="button" class="btn-ghost" data-action="copy-blank-handoff">复制空白交接卡</button>' +
+          '<button type="button" class="btn-ghost" data-action="copy-handoff">复制当前档案交接卡</button>' +
+          '<button type="button" class="btn-primary" data-action="export-handoff">导出急诊交接卡 (.md)</button>' +
+        '</div></div>' +
+        '<pre class="handoff-pre">' + esc(filledText) + '</pre>' +
+        '<h3 class="sub-h3">空白速填模板（未建档也可直接打印或截图带走）</h3>' +
+        '<pre class="handoff-pre">' + esc(blankText) + '</pre>' +
+      '</section>'
+    }
+
+    var dashKeys = (Array.isArray(prof.dashKeys) && prof.dashKeys.length)
+      ? prof.dashKeys
+      : ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML']
+    var quickCards = dashKeys.map(function (k) {
+      var d = defOf(k)
+      return d ? metricCardHtml(prof, d) : ''
+    }).join('')
+
+    return '<div class="redflag-banner" role="region" aria-label="绞窄性肠梗阻与腹膜炎急诊红旗首屏提示">' +
+      '<div><strong>🚨 绞窄性肠梗阻 / 腹膜炎 / 粪臭呕吐急诊红旗（首屏零滚动直达）</strong>' +
+      '<p>若出现「剧烈持续腹痛或腹部发硬压痛反跳痛 + 高热 ≥38.5℃ 寒战 + 粪臭样或血性呕吐 + 连续 &gt;24h 无排气排便且腹胀迅速加重」，请<strong>立即拨打 120 或前往就近急诊</strong>，勿居家等待。最近核对：' + esc(rfStatus.why) + '</p></div>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn-primary" data-action="open-sos">打开急诊交接卡</button>' +
+        '<button type="button" class="btn-ghost" data-action="add-bowel-symptom">＋ 记今日观察</button>' +
+      '</div>' +
+    '</div>' +
+    '<section class="card hero-card">' +
+      '<div class="hero-top">' +
+        '<div>' +
+          '<div class="hero-kicker">CX-005 恶性肠梗阻（MBO）· ESGE / MASCC / ESMO 患者与照护者本机工作台</div>' +
+          '<h2 class="hero-title">' + esc(prof.name) + '</h2>' +
+          '<p class="hero-sub">' + esc(prof.headline || prof.tag || '') + '</p>' +
+        '</div>' +
+        '<div class="hero-badges">' +
+          '<span class="pill-info">记录主体：' + esc(prof.reporterRole || '本人/家属代记') + '</span>' +
+          '<span class="pill-info">' + esc(prof.anchorLabel || '随访起点') + '：' + (days != null ? '第 ' + days + ' 天' : '—') + '</span>' +
+          '<span class="pill-info">已隔离私密记录：' + privCount + ' 条</span>' +
+        '</div>' +
+      '</div>' +
+      (prof.actionPlan ? '<div class="callout-plan"><strong>主管团队行动预案（病历/出院医嘱原话照录 · 急症先赴急诊）</strong><p>' + esc(prof.actionPlan) + '</p></div>' : '') +
+    '</section>' +
+    '<section class="card">' +
+      '<div class="card-head"><div><h2>核心观察与减压状态卡（点击 3D 翻转看定义与近 4 次记录）</h2><p>共覆盖 9 大恶性肠梗阻随访分组、' + metricDefs().length + ' 项客观指标（含排气排便、呕吐腹胀、经口进食阶梯 3 项离散散点）</p></div>' +
+      '<div class="toolbar"><button type="button" class="btn-ghost" data-action="go-page" data-to="metrics">查看全部 9 组指标</button><button type="button" class="btn-primary" data-action="add-lab">＋ 登记化验/观察值</button></div></div>' +
+      '<div class="flip-grid">' + quickCards + '</div>' +
+    '</section>' +
+    '<section class="card">' +
+      '<div class="card-head"><div><h2>六大场景快捷入口</h2><p>独立发作泳道、NG/PEG 引流、奥曲肽/止吐/激素三联打卡、NPO/TPN、SEMS 支架观察与平列照护目标提问</p></div></div>' +
+      '<div class="action-grid">' +
+        '<button type="button" class="action-tile" data-action="go-page" data-to="timeline"><strong>打开病情多指标一图秀</strong><span>5 刻度时间轴 + 独立发作/减压泳道 + 排气/吐胀/进食离散散点</span></button>' +
+        '<button type="button" class="action-tile" data-action="add-treatment"><strong>＋ 记录新梗阻发作 / 减压 / 支架事件</strong><span>按次独立留痕，不合并历史发作，同步展示于一图秀泳道</span></button>' +
+        '<button type="button" class="action-tile" data-action="go-page" data-to="care"><strong>进入居家观察、引流与三联打卡</strong><span>呕吐腹围、NG/PEG 引流量、奥曲肽三联、NPO/TPN 与 SEMS 排便天数</span></button>' +
+        '<button type="button" class="action-tile" data-action="draft-visit"><strong>生成脱敏门诊交接草稿</strong><span>客观事实与照护目标问题一键填入 AI 面板（私密记录三出口隔离）</span></button>' +
+      '</div>' +
+    '</section>'
+  }
+
+  function renderMetrics(prof, sub) {
+    var defs = metricDefs()
+    var groups = metricGroups()
+    if (sub === 'table') {
+      var rows = filterPublicRecords(prof.labs).slice().sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')) })
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>全部公开测量明细（' + rows.length + ' 条）</h2><p>按日期倒序展示，未测项留空不补 0</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-lab">＋ 登记新测量</button></div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>日期</th><th>指标</th><th>数值</th><th>病程阶段</th><th>来源/机构</th><th>备注</th></tr></thead><tbody>' +
+        (rows.map(function (r) {
+          var d = defOf(r.metricKey)
+          return '<tr><td>' + esc(r.date || '—') + '</td><td><strong>' + esc(d ? shortTitleOf(d) : r.metricKey) + '</strong></td><td>' + fmtNum(r.value, d ? d.decimals : 1) + ' ' + esc(r.unit || (d ? d.unit : '')) + '</td><td>' + esc(r.carePhase || '—') + '</td><td>' + esc((r.method || '') + (r.org ? ' · ' + r.org : '')) + '</td><td>' + esc(r.note || '—') + '</td></tr>'
+        }).join('') || '<tr><td colspan="6" class="muted">暂无测量记录</td></tr>') +
+        '</tbody></table></div>' +
+      '</section>'
+    }
+
+    var groupBlocks = groups.map(function (g) {
+      var gDefs = defs.filter(function (d) { return d.category === g.key })
+      if (!gDefs.length) return ''
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>' + esc(g.title) + '</h2><p>点击卡片任意位置 3D 翻转查看定义说明与近 4 次历史记录</p></div>' +
+        '<button type="button" class="btn-ghost" data-action="add-lab" data-cat="' + esc(g.key) + '">＋ 登记本组指标</button></div>' +
+        '<div class="flip-grid">' + gDefs.map(function (d) { return metricCardHtml(prof, d) }).join('') + '</div>' +
+      '</section>'
+    }).join('')
+
+    return groupBlocks || '<section class="card"><p class="muted">未加载指标分组定义</p></section>'
+  }
+
+  function renderTimeline(prof, sub) {
+    var defs = metricDefs()
+    if (sub === 'discrete') {
+      var discDefs = defs.filter(isDiscrete)
+      return discDefs.map(function (d) {
+        var rows = labsFor(prof, d.key, 'all')
+        return '<section class="card">' +
+          '<div class="card-head"><div><h2>' + esc(d.title) + '（离散散点轨 · 不连折线不插值）</h2><p>' + esc(d.note || '') + '</p></div></div>' +
+          '<ul class="list">' + (rows.map(function (r) {
+            return '<li><div><strong>' + esc(r.date) + ' · ' + fmtNum(r.value, 0) + ' ' + esc(d.unit) + '</strong> ' + badgeForMetric(d, r) + '<small>' + esc(r.carePhase || '') + (r.note ? ' · ' + r.note : '') + (r.org ? ' · ' + r.org : '') + '</small></div></li>'
+          }).join('') || '<li class="muted">暂无该离散分级记录</li>') + '</ul>' +
+        '</section>'
+      }).join('')
+    }
+
+    var series = state.sel.map(function (k) {
+      var d = defOf(k)
+      return d ? { def: d, rows: labsFor(prof, k, state.range) } : null
+    }).filter(Boolean)
+
+    var trs = filterPublicRecords(prof.treatments || [])
+    var allDates = []
+    series.forEach(function (s) { s.rows.forEach(function (r) { if (r.date && allDates.indexOf(r.date) < 0) allDates.push(r.date) }) })
+    if (state.showEpisodes) {
+      trs.forEach(function (t) {
+        if (t.startDate && allDates.indexOf(t.startDate) < 0) allDates.push(t.startDate)
+        if (t.endDate && allDates.indexOf(t.endDate) < 0) allDates.push(t.endDate)
+      })
+    }
+    allDates.sort()
+    if (!allDates.length) allDates = [data().TODAY || '2026-11-28']
+
+    var tMin = Date.parse(allDates[0] + 'T00:00:00')
+    var tMax = Date.parse(allDates[allDates.length - 1] + 'T00:00:00')
+    var tSpan = Math.max(86400000, tMax - tMin)
+    var laneCount = state.showEpisodes ? Math.max(3, trs.length) : 0
+    var padL = 46, padR = 168, padT = state.showEpisodes ? (22 + laneCount * 18) : 24, padB = 34
+    var W = 840, H = 262 + padT
+    var plotW = W - padL - padR
+    var plotH = H - padT - padB
+
+    function xOf(iso) {
+      var t = Date.parse(iso + 'T00:00:00')
+      if (!isFinite(t)) return padL
+      return padL + ((t - tMin) / tSpan) * plotW
+    }
+
+    var swimHtml = ''
+    if (state.showEpisodes && trs.length) {
+      swimHtml = '<g class="swimlanes">' + trs.map(function (t, idx) {
+        var x1 = xOf(t.startDate)
+        var x2 = t.endDate ? xOf(t.endDate) : (padL + plotW)
+        var y = 16 + idx * 18
+        var color = swimColor(t.courseKind)
+        var shortLbl = t.title.length > 26 ? t.title.slice(0, 26) + '…' : t.title
+        if (Math.abs(x2 - x1) < 6) {
+          return '<polygon points="' + x1.toFixed(1) + ',' + (y - 5) + ' ' + (x1 + 5).toFixed(1) + ',' + y + ' ' + x1.toFixed(1) + ',' + (y + 5) + ' ' + (x1 - 5).toFixed(1) + ',' + y + '" fill="' + color + '"/>' +
+            '<line x1="' + x1.toFixed(1) + '" y1="' + padT + '" x2="' + x1.toFixed(1) + '" y2="' + (H - padB) + '" stroke="' + color + '" stroke-dasharray="3,3" opacity="0.32"/>' +
+            '<text x="' + (x1 + 8).toFixed(1) + '" y="' + (y + 4) + '" font-size="10.5" fill="' + color + '">' + esc(shortLbl) + '</text>'
+        }
+        return '<rect x="' + x1.toFixed(1) + '" y="' + (y - 6) + '" width="' + Math.max(12, x2 - x1).toFixed(1) + '" height="12" rx="6" fill="' + color + '" opacity="0.18" stroke="' + color + '"/>' +
+          '<text x="' + (x1 + 6).toFixed(1) + '" y="' + (y + 4) + '" font-size="10.5" fill="' + color + '">' + esc(shortLbl) + '</text>'
+      }).join('') + '</g>'
+    }
+
+    var gridHtml = [0, 0.25, 0.5, 0.75, 1].map(function (frac) {
+      var y = padT + (1 - frac) * plotH
+      return '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="#d2e4de" stroke-dasharray="2,3"/>'
+    }).join('')
+
+    var endCandidates = []
+    var curvesBody = series.map(function (s) {
+      var def = s.def, rows = s.rows
+      if (!rows.length) return ''
+      var disc = isDiscrete(def)
+      var vals = rows.map(function (r) { return Number(r.value) })
+      var minV = disc ? 0 : Math.min.apply(null, vals)
+      var maxV = disc ? (def.key === 'ORAL_DIET_STEP_GRADE' ? 4 : 3) : Math.max.apply(null, vals)
+      var span = (maxV - minV) || 1
+      var pts = rows.map(function (r) {
+        var norm = (Number(r.value) - minV) / span
+        return { x: xOf(r.date), y: padT + (1 - norm) * plotH, row: r }
+      })
+      var pathEl = ''
+      if (!disc && pts.length >= 2) {
+        pathEl = '<path class="curve-path" data-metric="' + esc(def.key) + '" d="' + smoothPath(pts) + '" fill="none" stroke="' + esc(def.color) + '" stroke-width="2.5" pathLength="1"/>'
+      }
+      var dotsEl = pts.map(function (pt, idx) {
+        var r = disc ? 6 : 4.5
+        return '<circle class="chart-dot" cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="' + r + '" fill="' + esc(def.color) + '" stroke="#fff" stroke-width="1.5" data-pin-metric="' + esc(def.key) + '" data-pin-idx="' + idx + '"><title>' + esc(shortTitleOf(def) + ' ' + pt.row.date + ': ' + fmtNum(pt.row.value, def.decimals) + ' ' + def.unit) + '</title></circle>'
+      }).join('')
+      var lastPt = pts[pts.length - 1]
+      if (lastPt) {
+        endCandidates.push({
+          x: W - padR + 8,
+          y: Math.max(padT + 10, Math.min(H - padB - 6, lastPt.y)),
+          color: def.color,
+          text: shortTitleOf(def) + ' ' + fmtNum(lastPt.row.value, def.decimals) + def.unit
+        })
+      }
+      return '<g data-series="' + esc(def.key) + '">' + pathEl + dotsEl + '</g>'
+    }).join('')
+
+    /* 右侧末端标签防重叠算法（最小间距 16px，padR=168 完整不裁切） */
+    endCandidates.sort(function (a, b) { return a.y - b.y })
+    for (var ei = 1; ei < endCandidates.length; ei++) {
+      if (endCandidates[ei].y - endCandidates[ei - 1].y < 16) endCandidates[ei].y = endCandidates[ei - 1].y + 16
+    }
+    var maxEndY = H - padB - 4
+    if (endCandidates.length && endCandidates[endCandidates.length - 1].y > maxEndY) {
+      endCandidates[endCandidates.length - 1].y = maxEndY
+      for (var ej = endCandidates.length - 2; ej >= 0; ej--) {
+        if (endCandidates[ej + 1].y - endCandidates[ej].y < 16) endCandidates[ej].y = endCandidates[ej + 1].y - 16
+      }
+    }
+    var endLabelsHtml = endCandidates.map(function (c) {
+      return '<text x="' + c.x.toFixed(1) + '" y="' + c.y.toFixed(1) + '" font-size="10.5" font-weight="600" fill="' + esc(c.color) + '">' + esc(c.text) + '</text>'
+    }).join('')
+
+    /* 5 刻度 X 轴 */
+    var tickFracs = [0, 0.25, 0.5, 0.75, 1]
+    var axisHtml = tickFracs.map(function (f, i) {
+      var ts = new Date(tMin + f * tSpan)
+      var lbl = ts.getFullYear() + '.' + String(ts.getMonth() + 1).padStart(2, '0')
+      var x = padL + f * plotW
+      var anchor = i === 0 ? 'start' : (i === tickFracs.length - 1 ? 'end' : 'middle')
+      return '<text x="' + x.toFixed(1) + '" y="' + (H - 10) + '" font-size="10.5" fill="#56736c" text-anchor="' + anchor + '">' + esc(lbl) + '</text>'
+    }).join('')
+
+    var legendHtml = '<div class="chart-legend">' + series.map(function (s) {
+      var d = s.def, rs = s.rows
+      if (!rs.length) return '<span><i style="background:' + esc(d.color) + '"></i><b>' + esc(shortTitleOf(d)) + '</b><em>暂无记录</em></span>'
+      var vs = rs.map(function (r) { return Number(r.value) })
+      var last = rs[rs.length - 1]
+      var lo = fmtNum(Math.min.apply(null, vs), d.decimals), hi = fmtNum(Math.max.apply(null, vs), d.decimals)
+      return '<span><i style="background:' + esc(d.color) + '"></i><b>' + esc(shortTitleOf(d)) + ' ' + esc(fmtNum(last.value, d.decimals)) + ' ' + esc(d.unit) + '</b><em>全期 ' + esc(lo) + '–' + esc(hi) + '（' + rs.length + '点' + (isDiscrete(d) ? ' · 离散散点' : '') + '）</em></span>'
+    }).join('') + '</div>'
+
+    var swimLegendHtml = (state.showEpisodes && trs.length)
+      ? '<div class="swim-legend">' + trs.map(function (t) {
+          return '<span><i style="background:' + swimColor(t.courseKind) + '"></i>' + esc(t.title) + '（' + esc(t.startDate || '') + (t.endDate ? ' 至 ' + esc(t.endDate) : ' 至今') + '）</span>'
+        }).join('') + '</div>' : ''
+
+    var checks = defs.map(function (d) {
+      var checked = state.sel.indexOf(d.key) >= 0
+      return '<label class="chk-pill' + (checked ? ' on' : '') + '">' +
+        '<input type="checkbox" data-pick-metric="' + esc(d.key) + '"' + (checked ? ' checked' : '') + '>' +
+        '<span class="dot" style="background:' + esc(d.color) + '"></span>' +
+        '<span>' + esc(shortTitleOf(d)) + (isDiscrete(d) ? '（离散）' : '') + '</span>' +
+      '</label>'
+    }).join('')
+
+    var pinBox = state.pinnedPoint
+      ? '<div class="pin-box"><strong>已固定点位：' + esc(state.pinnedPoint.title) + '</strong> · ' + esc(state.pinnedPoint.date) + ' · <b>' + esc(state.pinnedPoint.value) + ' ' + esc(state.pinnedPoint.unit) + '</b>（' + esc(state.pinnedPoint.org || '自录') + '）<button type="button" class="btn-mini" data-action="go-page" data-to="records">查看原件</button></div>'
+      : ''
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>恶性肠梗阻多指标时间轴一图秀（各指标自身独立归一化，禁止横向比较高低）</h2><p>顶部动态分层泳道展示独立发作/减压/三联/支架历程；排气排便、呕吐腹胀与经口进食阶梯 3 项严格以离散散点（dots）绘制不连折线</p></div>' +
+      '<div class="toolbar">' +
+        '<select id="chart-range" aria-label="时间窗">' +
+          '<option value="all"' + (state.range === 'all' ? ' selected' : '') + '>全部时间</option>' +
+          '<option value="1y"' + (state.range === '1y' ? ' selected' : '') + '>近 1 年</option>' +
+          '<option value="6m"' + (state.range === '6m' ? ' selected' : '') + '>近 6 个月</option>' +
+          '<option value="3m"' + (state.range === '3m' ? ' selected' : '') + '>近 3 个月</option>' +
+        '</select>' +
+        '<label class="chk-pill' + (state.showEpisodes ? ' on' : '') + '"><input type="checkbox" id="toggle-episodes"' + (state.showEpisodes ? ' checked' : '') + '><span>显示发作与减压泳道</span></label>' +
+      '</div></div>' +
+      '<div class="metric-picker">' + checks + '</div>' +
+      legendHtml +
+      '<div class="chart-wrap"><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="恶性肠梗阻多指标时间轴一图秀">' +
+        swimHtml + gridHtml + curvesBody + endLabelsHtml + axisHtml +
+      '</svg></div>' +
+      '<p class="chart-note">↑ 连续曲线按本指标自身全期极值独立归一化（0–100%），不同指标线高度不可跨指标比较；右侧标签防重叠排布（padR=168）</p>' +
+      pinBox +
+      swimLegendHtml +
+    '</section>'
+  }
+
+  function renderTreatment(prof, sub) {
+    if (sub === 'etiology') {
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>原发肿瘤、梗阻解剖部位与管理方案病历原话照录</h2><p>系统绝不自动推算梗阻性质、是否完全性梗阻或手术指征，全部照抄病历与出院小结原文</p></div></div>' +
+        '<div class="kv-grid">' +
+          '<div class="kv-item"><span>原发肿瘤与转移原话</span><strong>' + esc(prof.primaryTumorVerbatim || '未登记') + '</strong></div>' +
+          '<div class="kv-item"><span>梗阻解剖部位与性质原话</span><strong>' + esc(prof.mboSubtypeVerbatim || '未登记') + '</strong></div>' +
+          '<div class="kv-item"><span>记录主体与建档起点</span><strong>' + esc((prof.reporterRole || '—') + ' · ' + (prof.anchorDate || '—')) + '</strong></div>' +
+        '</div>' +
+        '<h3 class="sub-h3">主管团队行动预案与禁忌提示原话</h3><p class="para">' + esc(prof.actionPlan || '暂无抄录，请以医院病历原件为准') + '</p>' +
+        '<h3 class="sub-h3">患者本人与家属在意的事（原话）</h3><p class="para">' + esc(prof.carePrefsVerbatim || '暂无记录') + '</p>' +
+      '</section>'
+    }
+
+    if (sub === 'ct_imaging') {
+      var cts = filterPublicRecords(prof.imagingCtLogs)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>腹部增强 CT / 立位腹平片报告原文照抄（共 ' + cts.length + ' 份）</h2><p>本台不读片、不解释气液平面或移行带术语；只照抄医院正式影像报告结论与原片存放位置</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-ct">＋ 抄一份影像检查</button></div>' +
+        '<ul class="list">' + (cts.slice().reverse().map(function (c) {
+          return '<li><div><strong>' + esc(c.examinedOn) + ' · ' + esc(c.examKind) + (c.ctBowelDilationMm != null ? ' · 报告最大肠管扩张径 ' + fmtNum(c.ctBowelDilationMm, 0) + ' mm' : '') + '</strong>' +
+            '<p class="item-body">' + esc(c.findingVerbatim || '') + '</p>' +
+            '<small>移行带/支架段原文：' + esc(c.transitionZoneVerbatim || '—') + ' · 原片存放：' + esc(c.filmsLocationText || '—') + (c.org ? ' · ' + esc(c.org) : '') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无腹部 CT 或平片抄录记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    var trs = filterPublicRecords(prof.treatments)
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>梗阻发作与减压/三联/支架独立事件历程（同步展示于一图秀泳道）</h2><p>恶性肠梗阻常呈缓解与再梗阻循环，每次发作独立编号留痕，不合并、不覆盖历史事件</p></div>' +
+      '<button type="button" class="btn-primary" data-action="add-treatment">＋ 记录发作/减压/支架事件</button></div>' +
+      '<ul class="list">' + (trs.map(function (t) {
+        return '<li><div><strong><span class="dot" style="background:' + swimColor(t.courseKind) + ';margin-right:6px;"></span>' + (t.episodeCode ? esc(t.episodeCode) + ' · ' : '') + esc(t.title) + '</strong> <span class="tag">' + esc(t.statusText || '记录中') + '</span>' +
+          '<p class="item-body">' + esc(t.regimenText || t.summaryVerbatim || '') + '</p>' +
+          '<small>' + esc(t.startDate || '') + (t.endDate ? ' 至 ' + esc(t.endDate) : ' 至今（进行中）') + ' · ' + esc(courseKindLabel(t.courseKind)) + (t.placeText ? ' · ' + esc(t.placeText) : '') + (t.cumulativeNote ? ' · ' + esc(t.cumulativeNote) : '') + (t.org ? ' · ' + esc(t.org) : '') + '</small></div></li>'
+      }).join('') || '<li class="muted">暂无发作或处置事件记录</li>') + '</ul>' +
+      '<div class="card-foot-actions"><button type="button" class="btn-primary" data-action="add-treatment">＋ 记录发作/减压/支架事件</button></div>' +
+    '</section>'
+  }
+
+  function renderCare(prof, sub) {
+    if (sub === 'decompression_drain') {
+      var drs = filterPublicRecords(prof.decompressionDrainLogs)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>胃肠减压 NG / 姑息减压 PEG / 转流造口 24h 引流观察</h2><p>仅记录客观 mL 数值、颜色性状原文与外露刻度核对事实；本台严禁给出自行冲管、调节负压或拔管操作指导</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-drain">＋ 登记引流/造口观察</button></div>' +
+        '<ul class="list">' + (drs.slice().reverse().map(function (d) {
+          return '<li><div><strong>' + esc(d.loggedOn) + ' · ' + esc(d.drainRoute || '减压管路') +
+            (d.ngPegDrainageMl != null ? ' · 引流量 ' + fmtNum(d.ngPegDrainageMl, 0) + ' mL/天' : '') +
+            (d.stomaOutputMl != null ? ' · 造口量 ' + fmtNum(d.stomaOutputMl, 0) + ' mL/天' : '') +
+            (d.tubeExternalLenCm != null ? ' · 外露刻度 ' + fmtNum(d.tubeExternalLenCm, 1) + ' cm' : '') + '</strong>' +
+            '<p class="item-body">引流液颜色与性状原文：' + esc(d.drainColorVerbatim || '—') + '</p>' +
+            '<small>管路核对备注：' + esc(d.tubeCareNoteVerbatim || '—') + (d.org ? ' · ' + esc(d.org) : '') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无 NG/PEG 或造口引流记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    if (sub === 'triad_meds') {
+      var tms = filterPublicRecords(prof.triadMedicationLogs)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>奥曲肽 / 止吐 / 糖皮质激素及解痉镇痛三联医嘱打卡</h2><p>严格照处方原话记录执行情况与耐受表现；完全性机械性梗阻用药禁忌（如避免自行用促动力药）须遵主诊医嘱</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-triad">＋ 登记三联医嘱打卡</button></div>' +
+        '<ul class="list">' + (tms.slice().reverse().map(function (m) {
+          return '<li><div><strong>' + esc(m.loggedOn) +
+            (m.octreotideAdherencePct != null ? ' · 奥曲肽执行率 ' + fmtNum(m.octreotideAdherencePct, 0) + '%' : '') +
+            (m.antiemeticSteroidAdherencePct != null ? ' · 止吐/激素打卡率 ' + fmtNum(m.antiemeticSteroidAdherencePct, 0) + '%' : '') +
+            ' · 临时解救 ' + esc(m.rescueMedDailyCount != null ? m.rescueMedDailyCount + ' 次/天' : '0 次/天') + '</strong>' +
+            '<p class="item-body">抗分泌原话：' + esc(m.octreotideRegimenVerbatim || '—') + '；止吐/激素原话：' + esc(m.antiemeticSteroidVerbatim || '—') + '</p>' +
+            '<small>解痉镇痛：' + esc(m.analgesicSpasmolyticVerbatim || '—') + ' · 医嘱边界提示：' + esc(m.prokineticCautionVerbatim || '—') + ' · 耐受：' + esc(m.toleranceNoteVerbatim || '—') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无三联医嘱打卡记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    if (sub === 'oral_tpn') {
+      var ons = filterPublicRecords(prof.oralNutritionTpnLogs)
+      var hys = filterPublicRecords(prof.hydrationLabLogs)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>NPO 禁食 / 清流质试饮阶梯、家庭 TPN 与体重追踪</h2><p>只记录医嘱允许下的进食耐受原话、饮液量与静脉营养体积；不提供热量计算、配方或自行升级饮食意见</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-oral-tpn">＋ 登记进食阶梯与TPN</button></div>' +
+        '<ul class="list">' + (ons.slice().reverse().map(function (o) {
+          return '<li><div><strong>' + esc(o.loggedOn) + ' · 进食阶梯 ' + esc(o.oralDietStepGrade != null ? o.oralDietStepGrade + ' 级' : '—') +
+            ' · 经口饮液 ' + fmtNum(o.oralFluidIntakeMl, 0) + ' mL/天 · TPN/补液 ' + fmtNum(o.tpnInfusionVolumeMl, 0) + ' mL/天 · 体重 ' + fmtNum(o.bodyWeightKg, 1) + ' kg</strong>' +
+            '<p class="item-body">进食耐受原话：' + esc(o.oralToleranceVerbatim || '—') + '</p>' +
+            '<small>通路：' + esc(o.tpnAccessRoute || '—') + ' · 营养医嘱原话：' + esc(o.nutritionOrderVerbatim || '—') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无进食与 TPN 记录</li>') + '</ul>' +
+        '<h3 class="sub-h3">24 小时尿量与电解质/白蛋白化验抄录（' + hys.length + ' 条）</h3>' +
+        '<ul class="list">' + (hys.slice().reverse().map(function (h) {
+          return '<li><div><strong>' + esc(h.loggedOn) + ' · 24h尿量 ' + fmtNum(h.urineOutput24hMl, 0) + ' mL · 血钾 ' + fmtNum(h.serumPotassiumMmol, 2) + ' mmol/L · 血钠 ' + fmtNum(h.serumSodiumMmol, 1) + ' mmol/L · 白蛋白 ' + fmtNum(h.serumAlbuminGl, 1) + ' g/L</strong>' +
+            '<small>肌酐：' + fmtNum(h.serumCreatinineUmol, 0) + ' μmol/L · 检验机构：' + esc(h.org || '—') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无尿量与电解质记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    if (sub === 'sems_stent') {
+      var sts = filterPublicRecords(prof.semsStentPatencyLogs)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>结肠自膨式金属支架（SEMS）置入台账与通畅观察（ESGE 口径）</h2><p>记录支架部位、规格型号、近 7 日顺畅排便天数及大便变细/便血/再狭窄警示信号；严禁自行灌肠或用强刺激性泻药</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-sems">＋ 登记结肠支架观察</button></div>' +
+        '<ul class="list">' + (sts.slice().reverse().map(function (s) {
+          return '<li><div><strong>' + esc(s.loggedOn) + ' · ' + esc(s.anatomicalSiteVerbatim || '结肠支架') + ' · 近7日顺畅排便 ' + esc(s.semsStoolPassageDays != null ? s.semsStoolPassageDays + ' 天/周' : '—') + '</strong>' +
+            '<p class="item-body">排便口径与性状原话：' + esc(s.stoolCaliberNoteVerbatim || '—') + '</p>' +
+            '<small>置入日期：' + esc(s.placedOn || '—') + ' · 型号：' + esc(s.stentSpecVerbatim || '—') + ' · 再狭窄/红旗备注：' + esc(s.reobstructionAlertVerbatim || '—') + ' · 计划复查：' + esc(s.plannedReviewOn || '待定') + '</small></div></li>'
+        }).join('') || '<li class="muted">当前档案未置入结肠支架（如小肠多节段梗阻不适用结肠 SEMS，可切换陈志远档案查看支架随访示例）</li>') + '</ul>' +
+      '</section>'
+    }
+
+    var syms = filterPublicRecords(prof.bowelSymptomLogs)
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>每日排气排便、呕吐次数与性状原文、腹胀腹围及舒适度日志</h2><p>只记照护者与患者观察到的客观事实；若勾选高热、腹部发硬或粪臭/血性呕吐请立即赴急诊</p></div>' +
+      '<button type="button" class="btn-primary" data-action="add-bowel-symptom">＋ 记一条居家观察</button></div>' +
+      '<ul class="list">' + (syms.slice().reverse().map(function (o) {
+        var v = classifyMboRedFlag(o)
+        var tagCls = v.level === 'urgent' ? 'danger' : (v.level === 'watch' ? 'warn' : 'ok')
+        return '<li><div><strong>' + esc(o.loggedOn) + ' · 排气排便 ' + esc(o.bowelTransitFlatusGrade != null ? o.bowelTransitFlatusGrade + ' 级' : '—') +
+          ' · 呕吐腹胀 ' + esc(o.vomitingDistensionGrade != null ? o.vomitingDistensionGrade + ' 级' : '—') +
+          ' · 呕吐 ' + esc(o.vomitingDailyCount != null ? o.vomitingDailyCount + ' 次/天' : '—') +
+          ' · 腹围 ' + fmtNum(o.abdominalGirthCm, 1) + ' cm · 腹痛NRS ' + fmtNum(o.abdominalPainNrs, 1) + '</strong> ' +
+          '<span class="tag ' + tagCls + '">' + esc(v.level === 'urgent' ? '急诊红旗' : (v.level === 'watch' ? '重点关注' : '已核对')) + '</span>' +
+          '<p class="item-body">排气「' + esc(o.flatusStateText || '—') + '」· 排便「' + esc(o.stoolStateText || '—') + '」· 呕吐物原话：' + esc(o.vomitusLookVerbatim || '—') + ' · 腹胀原话：' + esc(o.distensionSelfText || '—') + '</p>' +
+          '<small>体温 ' + fmtNum(o.bodyTempC, 1) + '℃ · 绞痛 ' + esc(o.colicEpisodesDaily != null ? o.colicEpisodesDaily + ' 次/天' : '—') + ' · 处置/备注：' + esc(o.redflagActionVerbatim || '—') + '</small></div></li>'
+      }).join('') || '<li class="muted">暂无居家症状观察记录</li>') + '</ul>' +
+    '</section>'
+  }
+
+  function renderTrials(prof, sub) {
+    if (sub === 'saved') {
+      var saved = prof.savedTrials || []
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>已收藏待问临床研究（' + saved.length + ' 项）</h2><p>登记状态一律未核实，仅供复诊与主诊团队讨论</p></div></div>' +
+        '<ul class="list">' + (saved.map(function (s) {
+          return '<li><div><strong>' + esc(s.nctId) + '</strong> <span class="tag ok">' + esc(s.tierLabel) + '</span><small>' + esc(s.statusNote || '登记状态，未核实') + ' · 对上 ' + esc(s.matchedCount) + '/' + esc(s.checkedCount) + '（待确认 ' + esc(s.unknownCount) + '）</small></div></li>'
+        }).join('') || '<li class="muted">暂无已收藏研究</li>') + '</ul>' +
+      '</section>'
+    }
+
+    var TM = window.TRIAL_MATCH || window.MboTrialMatch
+    var records = state.trialRecords || data().TRIAL_SAMPLES || []
+    var kw = (state.trialPrefs.keyword || '').trim().toLowerCase()
+    var filtered = records.filter(function (r) {
+      if (!kw) return true
+      return JSON.stringify(r).toLowerCase().includes(kw)
+    })
+
+    var cardsHtml = filtered.map(function (r) {
+      var sc = TM ? TM.score(r, state.trialPrefs) : { pct: null, tier: '需补充信息', items: [], reason: '' }
+      var scoreText = sc.pct == null ? '待补' : (sc.pct + '%')
+      var tierCls = sc.pct >= 75 ? 'ok' : (sc.pct === 0 ? 'warn' : '')
+      var evHtml = (sc.items || []).map(function (it) {
+        return '<li><b>' + esc(it.state) + '</b> <span>' + esc(it.label) + '</span><small>' + esc(it.got) + '</small></li>'
+      }).join('')
+      return '<div class="trial-card">' +
+        '<div class="tc-main">' +
+          '<div class="tc-head"><h3>' + esc(r.title || r.fullTitle) + '</h3><span class="tag">' + esc(r.nctId) + '</span>' + (r.hasChinaSite ? '<span class="tag ok">含中国/港澳台中心</span>' : '') + '</div>' +
+          '<p class="tc-meta">' + esc((r.phases || (r.phase ? [r.phase] : [])).join('/') || '未注明分期') + ' · ' + esc(r.studyType || r.rawStudyType || '') + ' · ' + esc(r.overallStatus || r.statusNote || '登记状态，未核实') + '</p>' +
+          '<p class="tc-sub">干预/观察方向：' + esc((r.interventions || []).join(' / ') || '—') + '</p>' +
+          '<ul class="tc-ev">' + evHtml + '</ul>' +
+          '<div class="tc-foot"><span>' + esc(sc.reason) + '</span><a class="btn-mini" href="' + esc(r.sourceUrl || r.url || '#') + '" target="_blank" rel="noopener noreferrer">官方登记页 ↗</a></div>' +
+        '</div>' +
+        '<div class="tc-score ' + tierCls + '"><small>登记字段符合度</small><strong>' + esc(scoreText) + '</strong><span>' + esc(sc.tier) + '</span><em>' + esc(sc.ok) + ' / ' + esc(sc.m) + ' 项对得上</em></div>' +
+      '</div>'
+    }).join('')
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>恶性肠梗阻临床研究粗筛对照（快照精选 ' + (state.trialSnapshotTotal || records.length) + ' 项 · ClinicalTrials.gov 全库检索 34 条）</h2><p>仅对照客观登记字段；健康志愿者/预防性疫苗试验一律硬排除（0%）；所有登记状态标注「未核实，不是入组资格」</p></div></div>' +
+      '<div class="toolbar wrap">' +
+        '<select id="trial-type" aria-label="研究类型">' +
+          '<option value="all"' + (state.trialPrefs.type === 'all' ? ' selected' : '') + '>全部类型</option>' +
+          '<option value="interventional"' + (state.trialPrefs.type === 'interventional' ? ' selected' : '') + '>干预性研究</option>' +
+          '<option value="observational"' + (state.trialPrefs.type === 'observational' ? ' selected' : '') + '>观察性研究</option>' +
+        '</select>' +
+        '<select id="trial-region" aria-label="地区偏好">' +
+          '<option value="all"' + (state.trialPrefs.region === 'all' ? ' selected' : '') + '>全球多中心</option>' +
+          '<option value="china"' + (state.trialPrefs.region === 'china' ? ' selected' : '') + '>优先含中国/港澳台中心</option>' +
+        '</select>' +
+        '<select id="trial-subtype" aria-label="场景偏好">' +
+          '<option value="all"' + (state.trialPrefs.subtype === 'all' ? ' selected' : '') + '>全部恶性肠梗阻方向</option>' +
+          '<option value="mbo_triad_antisecretory"' + (state.trialPrefs.subtype === 'mbo_triad_antisecretory' ? ' selected' : '') + '>奥曲肽/兰瑞肽与药物姑息三联</option>' +
+          '<option value="mbo_colonic_sems"' + (state.trialPrefs.subtype === 'mbo_colonic_sems' ? ' selected' : '') + '>结直肠恶性梗阻内镜支架 SEMS</option>' +
+          '<option value="mbo_venting_peg_ng"' + (state.trialPrefs.subtype === 'mbo_venting_peg_ng' ? ' selected' : '') + '>姑息减压 PEG / NG / 外科对比</option>' +
+          '<option value="mbo_home_tpn_nutrition"' + (state.trialPrefs.subtype === 'mbo_home_tpn_nutrition' ? ' selected' : '') + '>家庭肠外营养 TPN 与阶梯饮水</option>' +
+        '</select>' +
+        '<input type="search" id="trial-kw" value="' + esc(state.trialPrefs.keyword) + '" placeholder="筛选 NCT / S1316 / 奥曲肽 / SEMS / PEG / TPN…">' +
+      '</div>' +
+      '<div class="trial-list">' + (cardsHtml || '<p class="muted">没有匹配的研究快照</p>') + '</div>' +
+    '</section>'
+  }
+
+  function renderRecords(prof, sub) {
+    if (sub === 'meds') {
+      var meds = filterPublicRecords(prof.meds)
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>当前在用药物与营养处方原话台账</h2><p>照药盒与处方原话抄录，工作台绝不改剂量或给调药意见</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-med">＋ 登记处方药物</button></div>' +
+        '<ul class="list">' + (meds.map(function (m) {
+          return '<li><div><strong>' + esc(m.name) + '</strong><p class="item-body">' + esc(m.schedule || '') + '</p><small>启用于 ' + esc(m.since || '—') + (m.note ? ' · ' + esc(m.note) : '') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无处方药物记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    if (sub === 'hospitals') {
+      var hs = prof.hospitals || []
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>就诊医院、急诊通道与居家护理站台账</h2><p>记录主诊肿瘤科、胃肠外科、消化内镜中心、安宁居家团队与就近 24h 急诊</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-hospital">＋ 登记就诊医院</button></div>' +
+        '<ul class="list">' + (hs.map(function (h) {
+          return '<li><div><strong>' + esc(h.name) + '</strong><small>' + esc(h.dept || '') + (h.contact ? ' · ' + esc(h.contact) : '') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无医院记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    if (sub === 'import') {
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>本机报告文本解析（候选核对入库）</h2><p>粘贴电解质（血钾/血钠/白蛋白）、炎症（CRP/WBC/PCT）或引流护理文本，在本机抽取候选（in_use=0），核对后再写入事实层</p></div></div>' +
+        '<textarea id="local-import-text" rows="5" placeholder="示例：\n2026-11-28\nC反应蛋白: 14.0 mg/L\n白细胞计数: 6.80 ×10⁹/L\n血清钾: 4.02 mmol/L\n血清白蛋白: 34.8 g/L"></textarea>' +
+        '<div class="card-foot-actions"><button type="button" class="btn-primary" data-action="run-local-extract">本机抽取候选</button></div>' +
+        (state.lastImportCandidates.length
+          ? '<ul class="list">' + state.lastImportCandidates.map(function (c) {
+              return '<li><div><strong>' + esc(c.metricCode) + ' = ' + esc(c.valueNum) + ' ' + esc(c.unitRaw || '') + '</strong><small>日期：' + esc(c.occurredAt || '未识别') + ' · 原文：' + esc(c.sourceText || '') + '</small></div></li>'
+            }).join('') + '</ul>'
+          : '') +
+      '</section>'
+    }
+
+    if (sub === 'settings') {
+      var ms = state.mineruStatus
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>全局设置（本机资料目录 · MinerU 云解析凭据 · 隐私三出口隔离）</h2><p>资料目录拒绝主目录本身/桌面/下载根/tmp；密钥只显示末尾 4 位掩码且永不落库或写入导出</p></div>' +
+        '<button type="button" class="btn-ghost" data-action="refresh-settings">刷新状态</button></div>' +
+        '<div class="kv-grid">' +
+          '<div class="kv-item"><span>当前本机资料目录</span><strong>' + esc(state.dataDir || '默认安全目录（服务端 config.root / 演示态）') + '</strong></div>' +
+          '<div class="kv-item"><span>MinerU Token 状态</span><strong>' + esc(ms ? (ms.configured ? '已配置（' + (ms.masked || '****') + ' · ' + (ms.source || 'file') + '）' : '未配置') : '离线演示态 / 点击刷新') + '</strong></div>' +
+          '<div class="kv-item"><span>隐私隔离口径</span><strong>is_private=1 三出口强制隔离</strong></div>' +
+        '</div>' +
+        '<div class="card-foot-actions"><button type="button" class="btn-primary" data-action="save-mineru-token">设置 / 更新 MinerU Token</button></div>' +
+      '</section>'
+    }
+
+    var reps = filterPublicRecords(prof.reports)
+    var docs = filterPublicRecords(prof.docs)
+    var summaryMd = buildVisitDraft(prof)
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>就诊交接摘要预览与导出（脱敏客观事实）</h2><p>仅列公开记录的症状、引流、化验与待问问题，不含判断、分数或私密感受</p></div>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn-ghost" data-action="copy-visit-summary">复制摘要全文</button>' +
+        '<button type="button" class="btn-primary" data-action="export-visit-summary">导出为 Markdown (.md)</button>' +
+      '</div></div>' +
+      '<pre class="handoff-pre">' + esc(summaryMd) + '</pre>' +
+    '</section>' +
+    '<section class="card">' +
+      '<div class="card-head"><div><h2>检查报告摘要与原件索引（报告 ' + reps.length + ' 份 · 原件 ' + docs.length + ' 件）</h2><p>CT、内镜支架记录与出院小结只摘录原话并记录存放位置</p></div>' +
+      '<button type="button" class="btn-primary" data-action="add-doc">＋ 登记资料原件</button></div>' +
+      '<ul class="list">' + (reps.map(function (r) {
+        return '<li><div><strong>' + esc(r.title) + '</strong> <span class="tag ok">' + esc(r.sourceState || '原件已登记') + '</span><p class="item-body">' + esc(r.keyFinding || '') + '</p><small>' + esc(r.reportedOn || '') + ' · ' + esc(r.kind || '') + '</small></div></li>'
+      }).join('') || '<li class="muted">暂无报告摘要</li>') + '</ul>' +
+      '<h3 class="sub-h3">已登记原件清单</h3>' +
+      '<ul class="list">' + (docs.map(function (d) {
+        return '<li><div><strong>' + esc(d.name) + '</strong> <span class="tag">' + esc(d.state || '已登记') + '</span><small>' + esc(d.docType || '') + ' · ' + esc(d.docDate || '') + '</small></div></li>'
+      }).join('') || '<li class="muted">暂无原件登记</li>') + '</ul>' +
+    '</section>'
+  }
+
+  function renderVisits(prof, sub) {
+    if (sub === 'feelings') {
+      var feels = prof.feelings || []
+      return '<section class="card">' +
+        '<div class="card-head"><div><h2>私密感受与照护情绪区（严格三出口隔离）</h2><p>本区记录缺省标记 is_private=1，绝对不会进入看板公开摘要、交接导出文件或 AI 对话上下文</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-feeling">＋ 写一条私密记录</button></div>' +
+        '<ul class="list">' + (feels.map(function (f) {
+          return '<li><div><strong>' + esc(f.topic || '私密随记') + '</strong> <span class="tag warn">🔒 私密隔离</span><p class="item-body">' + esc(f.body || '') + '</p><small>' + esc(f.notedOn || '') + ' · ' + esc(f.author || '照护者') + '</small></div></li>'
+        }).join('') || '<li class="muted">暂无私密记录</li>') + '</ul>' +
+      '</section>'
+    }
+
+    var goals = filterPublicRecords(prof.careGoalQuestions)
+    var prep = filterPublicRecords(prof.visitPrep)
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>我们在意的事（照护目标与生活偏好原话）</h2><p>围绕居家陪伴、夜间安睡、管路负担与活动意愿客观记录本人与家人原话</p></div></div>' +
+      '<p class="para">' + esc(prof.carePrefsVerbatim || '尚未填写在意事项原话') + '</p>' +
+    '</section>' +
+    '<section class="card">' +
+      '<div class="card-head"><div><h2>照护目标平列讨论问题与复诊清单（问题平列无排序、无倾向推荐）</h2><p>面对手术、结肠支架、减压 PEG/NG 或药物姑息等选择，整理要问多学科团队的问题</p></div>' +
+      '<div class="toolbar"><button type="button" class="btn-ghost" data-action="add-care-goal">＋ 新增照护目标问题</button><button type="button" class="btn-primary" data-action="draft-visit">送到 AI 整理</button></div></div>' +
+      '<ul class="list">' + (goals.map(function (g) {
+        return '<li><div><strong>' + esc(g.questionVerbatim) + '</strong> <span class="tag ' + (g.askedFlag ? 'ok' : '') + '">' + (g.askedFlag ? '已问过' : '待讨论') + '</span><small>主题：' + esc(g.topicTag || '照护目标') + ' · ' + esc(g.addedOn || '') + '</small></div></li>'
+      }).join('')) +
+      (prep.map(function (v) {
+        return '<li><div><strong>' + esc(v.content) + '</strong> <span class="tag ' + (v.answeredOn ? 'ok' : '') + '">' + (v.answeredOn ? '已核对' : '待准备') + '</span><small>来源：' + esc(v.sourceRef || '复诊清单') + ' · ' + esc(v.addedOn || '') + '</small></div></li>'
+      }).join('')) +
+      (!goals.length && !prep.length ? '<li class="muted">暂无待问问题</li>' : '') + '</ul>' +
+    '</section>'
+  }
+
+  function openDialog(title, bodyHtml, onSubmit) {
+    var dlg = $('#dialog'), t = $('#dialog-title'), b = $('#dialog-body'), form = $('#dialog-form')
+    if (!dlg || !form) return
+    t.textContent = title
+    b.innerHTML = bodyHtml
+    form.onsubmit = function (ev) {
+      ev.preventDefault()
+      var fd = new FormData(form)
+      var obj = {}
+      fd.forEach(function (v, k) { obj[k] = v })
+      onSubmit(obj)
+      dlg.close()
+    }
+    dlg.showModal()
+  }
+
+  function persistRecord(kind, payload, localApply) {
+    var prof = currentProfile()
+    localApply(prof)
+    render()
+    if (window.MBO_LIVE_API) {
+      fetch((window.MBO_API_BASE || '') + '/api/records', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: kind, profileKey: prof.id, payload: payload })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        showToast('已写入本机 SQLite 数据库')
+      }).catch(function () {
+        showToast('已在当前页面更新（离线演示态）')
+      })
+    } else {
+      showToast('已保存至当前演示档案')
+    }
+  }
+
+  function handleAction(act, el) {
+    var prof = currentProfile()
+    var today = data().TODAY || '2026-11-28'
+
+    if (act === 'open-sos') {
+      state.page = 'dashboard'
+      state.sub.dashboard = 'emergency_handoff'
+      render()
+      window.scrollTo(0, 0)
+      return
+    }
+    if (act === 'copy-sos-signs') {
+      copyPlainText(SOS_SIGNS.map(function (s, i) { return (i + 1) + '. ' + s }).join('\n'))
+      return
+    }
+    if (act === 'copy-blank-handoff') { copyPlainText(buildEmergencyHandoffText(prof, true)); return }
+    if (act === 'copy-handoff') { copyPlainText(buildEmergencyHandoffText(prof, false)); return }
+    if (act === 'export-handoff') { downloadMarkdown('恶性肠梗阻急诊交接卡-' + prof.id + '.md', buildEmergencyHandoffText(prof, false)); return }
+    if (act === 'copy-visit-summary') { copyPlainText(buildVisitDraft(prof)); return }
+    if (act === 'export-visit-summary') { downloadMarkdown('恶性肠梗阻就诊交接摘要-' + prof.id + '.md', buildVisitDraft(prof)); return }
+
+    if (act === 'go-page') {
+      var to = el.getAttribute('data-to')
+      if (to) { state.page = to; render() }
+      return
+    }
+    if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
+
+    if (act === 'create-subject') {
+      openDialog('新建恶性肠梗阻照护档案',
+        '<label class="fld"><span>患者称呼/化名 *</span><input name="name" required placeholder="如：王阿姨（不填身份证等敏感信息）"></label>' +
+        '<label class="fld"><span>年龄（岁）</span><input name="ageYears" type="number" min="18" max="105" placeholder="如：65"></label>' +
+        '<label class="fld"><span>记录主体</span><select name="reporterRole"><option value="家属代记">家属代记</option><option value="本人记录">本人记录</option><option value="本人 + 家属共同记录">本人 + 家属共同记录</option></select></label>' +
+        '<label class="fld"><span>原发肿瘤与当前照护简要标签</span><input name="tag" placeholder="如：胃癌腹膜转移 · 居家三联与流质观察"></label>' +
+        '<label class="fld"><span>随访起点日期</span><input name="anchorDate" type="date" value="' + today + '"></label>',
+        function (v) {
+          var newId = 'mbo-' + Date.now().toString(36)
+          var newProf = {
+            id: newId,
+            name: v.name.trim(),
+            ageYears: v.ageYears ? Number(v.ageYears) : null,
+            reporterRole: v.reporterRole || '家属代记',
+            isDemo: false,
+            tag: v.tag || '新建恶性肠梗阻居家照护档案',
+            headline: v.name.trim() + ' 的本机恶性肠梗阻照护档案（' + (v.reporterRole || '家属代记') + '），可按日记录排气排便、呕吐腹胀、NG/PEG 引流、三联打卡与 SEMS 通畅观察。',
+            anchorDate: v.anchorDate || today,
+            anchorLabel: '建档起点',
+            dashKeys: ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML'],
+            treatments: [], bowelSymptomLogs: [], decompressionDrainLogs: [], triadMedicationLogs: [],
+            oralNutritionTpnLogs: [], semsStentPatencyLogs: [], hydrationLabLogs: [], labs: [],
+            inflammationPanels: [], imagingCtLogs: [], careGoalQuestions: [], meds: [], visitPrep: [],
+            feelings: [], reports: [], docs: [], hospitals: [], savedTrials: []
+          }
+          data().profiles.push(newProf)
+          state.profileId = newId
+          render()
+          if (window.MBO_LIVE_API) {
+            fetch((window.MBO_API_BASE || '') + '/api/subjects', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ profileKey: newId, name: newProf.name, ageYears: newProf.ageYears, reporterRole: newProf.reporterRole, tag: newProf.tag, anchorDate: newProf.anchorDate })
+            }).then(function () { showToast('新患者档案已持久化至本机 SQLite') }).catch(function () {})
+          } else { showToast('已新建患者档案：' + newProf.name) }
+        })
+      return
+    }
+
+    if (act === 'add-lab') {
+      var cat = el.getAttribute('data-cat') || ''
+      var opts = metricDefs().filter(function (d) { return !cat || d.category === cat }).map(function (d) {
+        return '<option value="' + esc(d.key) + '">' + esc(shortTitleOf(d)) + '（' + esc(d.unit) + '）</option>'
+      }).join('')
+      openDialog('登记随访指标测量值',
+        '<label class="fld"><span>选择指标 *</span><select name="metricKey">' + opts + '</select></label>' +
+        '<label class="fld"><span>记录日期 *</span><input name="date" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>客观记录数值 *</span><input name="value" type="number" step="any" required placeholder="输入客观数值"></label>' +
+        '<label class="fld"><span>病程阶段</span><input name="carePhase" placeholder="如：NG减压期 / 居家三联维持期"></label>' +
+        '<label class="fld"><span>来源或备注</span><input name="note" placeholder="选填"></label>',
+        function (v) {
+          var d = defOf(v.metricKey)
+          var rec = { metricKey: v.metricKey, date: v.date || today, value: Number(v.value), unit: d ? d.unit : '', carePhase: v.carePhase || '居家随访期', method: '手工登记', org: '患者/照护者自录', note: v.note || '' }
+          persistRecord('lab', rec, function (p) { p.labs = (p.labs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-treatment') {
+      openDialog('记录新梗阻发作 / 减压 / 三联 / 支架事件（独立留痕并同步泳道）',
+        '<label class="fld"><span>事件类别 *</span><select name="courseKind">' +
+          '<option value="mbo_episode">梗阻发作事件（按次独立留痕）</option>' +
+          '<option value="ng_peg_decompression">鼻胃管 NG / 姑息减压 PEG 引流</option>' +
+          '<option value="triad_palliative">奥曲肽 / 止吐 / 激素三联对症支持</option>' +
+          '<option value="sems_colonic_stent">结肠金属支架（SEMS）置入/随访</option>' +
+          '<option value="home_tpn_support">家庭肠外营养（TPN）/ 静脉补液支持</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>简短标题（用于一图秀泳道）*</span><input name="title" required placeholder="如：第3次不全梗阻急诊减压 / 置入乙状结肠SEMS"></label>' +
+        '<label class="fld"><span>就诊地点</span><input name="placeText" placeholder="如：急诊留观 / 姑息病房 / 居家"></label>' +
+        '<label class="fld"><span>经过与医嘱原话</span><textarea name="regimenText" rows="2" placeholder="照抄出院小结或门诊病历原话"></textarea></label>' +
+        '<label class="fld"><span>开始日期 *</span><input name="startDate" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>结束日期（进行中留空）</span><input name="endDate" type="date"></label>',
+        function (v) {
+          var rec = { courseKind: v.courseKind, title: v.title.trim(), placeText: v.placeText || '居家/门诊', regimenText: v.regimenText || '', startDate: v.startDate || today, endDate: v.endDate || null, statusText: v.endDate ? '已缓解' : '进行中', org: '自录' }
+          persistRecord('treatment', rec, function (p) { p.treatments = (p.treatments || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-bowel-symptom') {
+      openDialog('记一条每日排气排便与呕吐腹胀观察',
+        '<label class="fld"><span>日期 *</span><input name="loggedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>排气排便通过状态（0–3 级）</span><select name="bowelTransitFlatusGrade"><option value="3">3 级：排气通畅且规律软便</option><option value="2">2 级：排气通畅伴少量稀糊便</option><option value="1">1 级：仅少量间断排气，无排便</option><option value="0">0 级：24h 完全无排气无排便（核对急诊红旗）</option></select></label>' +
+        '<label class="fld"><span>呕吐与腹胀负荷（0–3 级）</span><select name="vomitingDistensionGrade"><option value="0">0 级：无呕吐无明显腹胀</option><option value="1">1 级：呕吐1次或轻度腹胀</option><option value="2">2 级：呕吐2–3次伴中度腹胀</option><option value="3">3 级：呕吐≥4次或粪臭样呕吐伴明显紧绷</option></select></label>' +
+        '<label class="fld"><span>当日呕吐次数（次/天）</span><input name="vomitingDailyCount" type="number" min="0" value="0"></label>' +
+        '<label class="fld"><span>呕吐物颜色性状（照护者原话）</span><input name="vomitusLookVerbatim" placeholder="如：清亮胃液 / 黄绿胆汁样 / 无呕吐"></label>' +
+        '<label class="fld"><span>脐周腹围 (cm)</span><input name="abdominalGirthCm" type="number" step="0.1" placeholder="如：83.5"></label>' +
+        '<label class="fld"><span>腹痛数字记录 NRS（0–10）</span><input name="abdominalPainNrs" type="number" step="0.5" min="0" max="10" value="1"></label>' +
+        '<label class="fld"><span>最高体温 (℃)</span><input name="bodyTempC" type="number" step="0.1" value="36.6"></label>',
+        function (v) {
+          var rec = {
+            loggedOn: v.loggedOn || today,
+            bowelTransitFlatusGrade: Number(v.bowelTransitFlatusGrade),
+            vomitingDistensionGrade: Number(v.vomitingDistensionGrade),
+            vomitingDailyCount: v.vomitingDailyCount !== '' ? Number(v.vomitingDailyCount) : 0,
+            vomitusLookVerbatim: v.vomitusLookVerbatim || '未备注',
+            flatusStateText: Number(v.bowelTransitFlatusGrade) >= 2 ? '排气通畅' : (Number(v.bowelTransitFlatusGrade) === 1 ? '少量排气' : '无排气'),
+            stoolStateText: Number(v.bowelTransitFlatusGrade) >= 2 ? '有排便' : '无排便',
+            distensionSelfText: '照护者/本人当日登记',
+            abdominalGirthCm: v.abdominalGirthCm !== '' ? Number(v.abdominalGirthCm) : null,
+            abdominalPainNrs: v.abdominalPainNrs !== '' ? Number(v.abdominalPainNrs) : null,
+            bodyTempC: v.bodyTempC !== '' ? Number(v.bodyTempC) : null,
+            redflagActionVerbatim: '日常居家观察登记'
+          }
+          persistRecord('bowel_symptom', rec, function (p) { p.bowelSymptomLogs = (p.bowelSymptomLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-drain') {
+      openDialog('登记 NG / PEG 引流量或造口排泄量',
+        '<label class="fld"><span>日期 *</span><input name="loggedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>管路类型</span><select name="drainRoute"><option value="鼻胃管 NG">鼻胃管 NG</option><option value="姑息减压胃造瘘 PEG">姑息减压胃造瘘 PEG</option><option value="回肠/结肠造口">回肠/结肠造口</option></select></label>' +
+        '<label class="fld"><span>NG/PEG 24小时引流量 (mL)</span><input name="ngPegDrainageMl" type="number" min="0" step="10"></label>' +
+        '<label class="fld"><span>引流液颜色与性状原文</span><input name="drainColorVerbatim" placeholder="照抄护理单或肉眼观察：如淡黄清亮 / 草绿色"></label>' +
+        '<label class="fld"><span>体外外露固定刻度 (cm)</span><input name="tubeExternalLenCm" type="number" step="0.5"></label>',
+        function (v) {
+          var rec = { loggedOn: v.loggedOn || today, drainRoute: v.drainRoute, ngPegDrainageMl: v.ngPegDrainageMl !== '' ? Number(v.ngPegDrainageMl) : null, drainColorVerbatim: v.drainColorVerbatim || '', tubeExternalLenCm: v.tubeExternalLenCm !== '' ? Number(v.tubeExternalLenCm) : null, drainageTubePatencyRate: 100, tubeCareNoteVerbatim: '外露刻度已核对', org: '自录' }
+          persistRecord('decompression_drain', rec, function (p) { p.decompressionDrainLogs = (p.decompressionDrainLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-triad') {
+      openDialog('登记奥曲肽 / 止吐 / 激素三联医嘱打卡',
+        '<label class="fld"><span>日期 *</span><input name="loggedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>奥曲肽/生长抑素处方原话</span><input name="octreotideRegimenVerbatim" placeholder="如：奥曲肽 0.1 mg q8h 皮下注射"></label>' +
+        '<label class="fld"><span>奥曲肽医嘱执行率 (%)</span><input name="octreotideAdherencePct" type="number" min="0" max="100" value="100"></label>' +
+        '<label class="fld"><span>止吐与激素处方原话</span><input name="antiemeticSteroidVerbatim" placeholder="如：奥氮平 2.5 mg qn / 氟哌啶醇"></label>' +
+        '<label class="fld"><span>当日临时解救用药次数</span><input name="rescueMedDailyCount" type="number" min="0" value="0"></label>' +
+        '<label class="fld"><span>耐受与医嘱禁忌备注</span><input name="toleranceNoteVerbatim" placeholder="如：口干润唇，遵医嘱未用促动力药"></label>',
+        function (v) {
+          var rec = { loggedOn: v.loggedOn || today, octreotideRegimenVerbatim: v.octreotideRegimenVerbatim || '', octreotideAdherencePct: v.octreotideAdherencePct !== '' ? Number(v.octreotideAdherencePct) : null, antiemeticSteroidVerbatim: v.antiemeticSteroidVerbatim || '', antiemeticSteroidAdherencePct: 95, rescueMedDailyCount: v.rescueMedDailyCount !== '' ? Number(v.rescueMedDailyCount) : 0, prokineticCautionVerbatim: '严格按医嘱执行', toleranceNoteVerbatim: v.toleranceNoteVerbatim || '' }
+          persistRecord('triad_medication', rec, function (p) { p.triadMedicationLogs = (p.triadMedicationLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-oral-tpn') {
+      openDialog('登记经口进食阶梯、饮液量与家庭 TPN',
+        '<label class="fld"><span>日期 *</span><input name="loggedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>经口进食阶梯（0–4 级）</span><select name="oralDietStepGrade"><option value="0">0 级：严格禁食水 NPO</option><option value="1">1 级：润口/含冰或≤100mL清水试饮</option><option value="2">2 级：清流质少量分次耐受</option><option value="3">3 级：低渣半流质耐受</option><option value="4">4 级：低渣软食耐受</option></select></label>' +
+        '<label class="fld"><span>进食耐受照护者原话</span><input name="oralToleranceVerbatim" placeholder="如：米汤半小碗分3次慢饮无呕吐"></label>' +
+        '<label class="fld"><span>每日经口饮液总量 (mL)</span><input name="oralFluidIntakeMl" type="number" min="0" value="300"></label>' +
+        '<label class="fld"><span>家庭 TPN / 静脉补液量 (mL)</span><input name="tpnInfusionVolumeMl" type="number" min="0" value="1200"></label>' +
+        '<label class="fld"><span>当日体重 (kg)</span><input name="bodyWeightKg" type="number" step="0.1"></label>',
+        function (v) {
+          var rec = { loggedOn: v.loggedOn || today, oralDietStepGrade: Number(v.oralDietStepGrade), oralToleranceVerbatim: v.oralToleranceVerbatim || '', oralFluidIntakeMl: v.oralFluidIntakeMl !== '' ? Number(v.oralFluidIntakeMl) : null, tpnAccessRoute: '遵医嘱静脉通路', tpnInfusionVolumeMl: v.tpnInfusionVolumeMl !== '' ? Number(v.tpnInfusionVolumeMl) : null, bodyWeightKg: v.bodyWeightKg !== '' ? Number(v.bodyWeightKg) : null, nutritionOrderVerbatim: '按营养/主管团队医嘱执行' }
+          persistRecord('oral_nutrition_tpn', rec, function (p) { p.oralNutritionTpnLogs = (p.oralNutritionTpnLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-sems') {
+      openDialog('登记结肠支架 SEMS 通畅观察',
+        '<label class="fld"><span>记录日期 *</span><input name="loggedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>支架部位与型号原话</span><input name="anatomicalSiteVerbatim" value="乙状结肠 SEMS 支架段"></label>' +
+        '<label class="fld"><span>近 7 日顺畅排便天数（0–7 天）</span><input name="semsStoolPassageDays" type="number" min="0" max="7" value="5"></label>' +
+        '<label class="fld"><span>大便粗细与性状观察原话</span><input name="stoolCaliberNoteVerbatim" placeholder="如：黄色软便 / 变细如手指"></label>' +
+        '<label class="fld"><span>再狭窄或复查预约备注</span><input name="reobstructionAlertVerbatim"></label>',
+        function (v) {
+          var rec = { loggedOn: v.loggedOn || today, anatomicalSiteVerbatim: v.anatomicalSiteVerbatim || '结肠支架段', semsStoolPassageDays: v.semsStoolPassageDays !== '' ? Number(v.semsStoolPassageDays) : null, stoolCaliberNoteVerbatim: v.stoolCaliberNoteVerbatim || '', reobstructionAlertVerbatim: v.reobstructionAlertVerbatim || '' }
+          persistRecord('sems_stent', rec, function (p) { p.semsStentPatencyLogs = (p.semsStentPatencyLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-ct') {
+      openDialog('照抄一份腹部 CT 或立位腹平片报告原文',
+        '<label class="fld"><span>检查日期 *</span><input name="examinedOn" type="date" value="' + today + '" required></label>' +
+        '<label class="fld"><span>检查项目</span><select name="examKind"><option value="腹部增强 CT">腹部增强 CT</option><option value="腹部平扫 CT">腹部平扫 CT</option><option value="腹部立位平片">腹部立位平片</option></select></label>' +
+        '<label class="fld"><span>报告记载最大肠管扩张径 (mm，未写可留空)</span><input name="ctBowelDilationMm" type="number" min="0"></label>' +
+        '<label class="fld"><span>报告结论原文（严格照抄）*</span><textarea name="findingVerbatim" rows="3" required placeholder="照抄影像报告结论文字，不写个人理解"></textarea></label>' +
+        '<label class="fld"><span>胶片/云胶片存放位置</span><input name="filmsLocationText" placeholder="如：手机电子云胶片 / 文件袋"></label>',
+        function (v) {
+          var rec = { examinedOn: v.examinedOn || today, examKind: v.examKind, ctBowelDilationMm: v.ctBowelDilationMm !== '' ? Number(v.ctBowelDilationMm) : null, findingVerbatim: v.findingVerbatim.trim(), filmsLocationText: v.filmsLocationText || '' }
+          persistRecord('imaging_ct', rec, function (p) { p.imagingCtLogs = (p.imagingCtLogs || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-care-goal') {
+      openDialog('新增照护目标平列讨论问题',
+        '<label class="fld"><span>想问医疗团队的问题（原话即可，平列不分先后）*</span><textarea name="questionVerbatim" rows="3" required placeholder="例如：现阶段居家减压与营养管理有哪些可选方式，各自利弊是什么？"></textarea></label>' +
+        '<label class="fld"><span>讨论主题标签</span><input name="topicTag" placeholder="如：减压管路 / 支架通畅 / 居家营养 / 舒适镇痛"></label>',
+        function (v) {
+          var rec = { questionVerbatim: v.questionVerbatim.trim(), topicTag: v.topicTag || '照护目标讨论', askedFlag: false, addedOn: today }
+          persistRecord('care_goal', rec, function (p) { p.careGoalQuestions = (p.careGoalQuestions || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-feeling') {
+      openDialog('写一条私密感受（is_private=1 三出口严格隔离）',
+        '<label class="fld"><span>主题</span><input name="topic" placeholder="如：夜里照护疲惫或对造口/鼻胃管的顾虑"></label>' +
+        '<label class="fld"><span>内容 *</span><textarea name="body" rows="3" required></textarea></label>',
+        function (v) {
+          var rec = { kind: 'feel', notedOn: today, topic: v.topic || '私密随记', body: v.body.trim(), author: prof.reporterRole || '照护者', private: true }
+          persistRecord('feeling', rec, function (p) { p.feelings = [rec].concat(p.feelings || []) })
+        })
+      return
+    }
+
+    if (act === 'add-med') {
+      openDialog('登记处方药物',
+        '<label class="fld"><span>药物名称 *</span><input name="name" required></label>' +
+        '<label class="fld"><span>处方用法原话</span><input name="schedule" placeholder="照抄药盒标签或出院带药单原文"></label>' +
+        '<label class="fld"><span>备注</span><input name="note"></label>',
+        function (v) {
+          var rec = { name: v.name.trim(), schedule: v.schedule || '', since: today, note: v.note || '' }
+          persistRecord('med', rec, function (p) { p.meds = (p.meds || []).concat([rec]) })
+        })
+      return
+    }
+
+    if (act === 'add-doc') {
+      openDialog('登记资料原件',
+        '<label class="fld"><span>文件名称 *</span><input name="name" required placeholder="如：2026-11-28_腹部增强CT报告与电解质单.pdf"></label>' +
+        '<label class="fld"><span>资料类型</span><input name="docType" value="检查报告原件"></label>',
+        function (v) {
+          var rec = { name: v.name.trim(), docType: v.docType || '检查报告原件', docDate: today, state: '已登记' }
+          persistRecord('doc', rec, function (p) { p.docs = [rec].concat(p.docs || []) })
+        })
+      return
+    }
+
+    if (act === 'add-hospital') {
+      openDialog('登记就诊与急诊医院',
+        '<label class="fld"><span>医院名称 *</span><input name="name" required></label>' +
+        '<label class="fld"><span>科室</span><input name="dept" placeholder="如：肿瘤姑息科 / 胃肠外科 / 消化内镜 / 24h急诊"></label>' +
+        '<label class="fld"><span>门诊/急诊联络备忘</span><input name="contact"></label>',
+        function (v) {
+          var rec = { name: v.name.trim(), dept: v.dept || '', contact: v.contact || '' }
+          prof.hospitals = (prof.hospitals || []).concat([rec])
+          render()
+          if (window.MBO_LIVE_API) {
+            fetch((window.MBO_API_BASE || '') + '/api/hospitals', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ profileKey: prof.id, name: rec.name, dept: rec.dept, contact: rec.contact })
+            }).catch(function () {})
+          }
+          showToast('已登记医院信息')
+        })
+      return
+    }
+
+    if (act === 'refresh-settings') {
+      if (window.MBO_LIVE_API) {
+        var base = window.MBO_API_BASE || ''
+        Promise.all([
+          fetch(base + '/api/mineru/status').then(function (r) { return r.ok ? r.json() : null }),
+          fetch(base + '/api/root').then(function (r) { return r.ok ? r.json() : null })
+        ]).then(function (res) {
+          if (res[0]) state.mineruStatus = res[0]
+          if (res[1] && res[1].dir) state.dataDir = res[1].dir
+          render()
+          showToast('已刷新本机设置状态')
+        }).catch(function () { showToast('当前为离线演示态') })
+      } else {
+        showToast('离线演示态无服务端配置')
+      }
+      return
+    }
+
+    if (act === 'save-mineru-token') {
+      openDialog('保存 MinerU 云解析 Token（仅存本机密钥文件 0600）',
+        '<label class="fld"><span>MinerU API Token *</span><input name="token" type="password" required placeholder="从 mineru.net/apiManage/token 获取"></label>',
+        function (v) {
+          if (!window.MBO_LIVE_API) { showToast('离线演示态不支持持久化密钥'); return }
+          fetch((window.MBO_API_BASE || '') + '/api/mineru/token', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ token: v.token })
+          }).then(function (r) { return r.json() }).then(function (res) {
+            if (res.ok) {
+              state.mineruStatus = { configured: true, source: 'file', masked: res.masked }
+              render()
+              showToast('Token 已保存（' + (res.masked || '****') + '）')
+            } else {
+              showToast(res.error || 'Token 保存失败')
+            }
+          }).catch(function () { showToast('保存失败') })
+        })
+      return
+    }
+
+    if (act === 'run-local-extract') {
+      var txt = ($('#local-import-text') && $('#local-import-text').value) || ''
+      if (!txt.trim()) { showToast('请先粘贴报告文本'); return }
+      var found = []
+      var lines = txt.split(/\r?\n/)
+      var curDate = today
+      lines.forEach(function (line) {
+        var dm = line.match(/(\d{4}-\d{2}-\d{2})/)
+        if (dm) curDate = dm[1]
+        metricDefs().forEach(function (d) {
+          var m = line.match(new RegExp('(?:' + d.key + '|' + shortTitleOf(d).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\s*[:：\\s]\\s*([+-]?\\d+(?:\\.\\d+)?)', 'i'))
+          if (m) found.push({ metricCode: d.key, valueNum: Number(m[1]), unitRaw: d.unit, occurredAt: curDate, sourceText: line.trim() })
+        })
+      })
+      state.lastImportCandidates = found
+      render()
+      showToast(found.length ? '本机抽取 ' + found.length + ' 条候选' : '未识别出恶性肠梗阻核心指标')
+    }
+  }
+
+  function render() {
+    var prof = currentProfile()
+    var sel = $('#profile-select')
+    if (sel) {
+      sel.innerHTML = (data().profiles || []).map(function (p) {
+        return '<option value="' + esc(p.id) + '"' + (p.id === prof.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'
+      }).join('')
+    }
+    var meta = $('#profile-meta')
+    if (meta) meta.textContent = prof.tag || ''
+
+    var nav = $('#nav')
+    if (nav) {
+      nav.innerHTML = NAV_ITEMS.map(function (item) {
+        return '<button type="button" class="nav-btn' + (state.page === item.key ? ' active' : '') + '" data-nav="' + item.key + '"><span>' + esc(item.label) + '</span><small>' + esc(item.sub) + '</small></button>'
+      }).join('')
+    }
+
+    var curNav = NAV_ITEMS[0]
+    for (var i = 0; i < NAV_ITEMS.length; i++) if (NAV_ITEMS[i].key === state.page) curNav = NAV_ITEMS[i]
+    if ($('#page-title')) $('#page-title').textContent = curNav.label
+    if ($('#page-sub')) $('#page-sub').textContent = curNav.sub
+
+    var curSub = state.sub[curNav.key] || curNav.subs[0].key
+    var subtabs = $('#subtabs')
+    if (subtabs) {
+      subtabs.innerHTML = curNav.subs.map(function (s) {
+        return '<button type="button" role="tab" class="subtab' + (curSub === s.key ? ' active' : '') + '" aria-selected="' + (curSub === s.key ? 'true' : 'false') + '" data-sub="' + s.key + '">' + esc(s.label) + '</button>'
+      }).join('')
+    }
+
+    var main = $('#main')
+    if (main) {
+      if (state.page === 'dashboard') main.innerHTML = renderDashboard(prof, curSub)
+      else if (state.page === 'metrics') main.innerHTML = renderMetrics(prof, curSub)
+      else if (state.page === 'timeline') main.innerHTML = renderTimeline(prof, curSub)
+      else if (state.page === 'treatment') main.innerHTML = renderTreatment(prof, curSub)
+      else if (state.page === 'care') main.innerHTML = renderCare(prof, curSub)
+      else if (state.page === 'trials') main.innerHTML = renderTrials(prof, curSub)
+      else if (state.page === 'records') main.innerHTML = renderRecords(prof, curSub)
+      else if (state.page === 'visits') main.innerHTML = renderVisits(prof, curSub)
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', function (ev) {
+      var navBtn = ev.target.closest('[data-nav]')
+      if (navBtn) { state.page = navBtn.getAttribute('data-nav'); render(); return }
+
+      var subBtn = ev.target.closest('[data-sub]')
+      if (subBtn) { state.sub[state.page] = subBtn.getAttribute('data-sub'); render(); return }
+
+      var flipCard = ev.target.closest('[data-flip]')
+      if (flipCard) {
+        var k = flipCard.getAttribute('data-flip')
+        state.flipped[k] = !state.flipped[k]
+        flipCard.classList.toggle('flipped', state.flipped[k])
+        return
+      }
+
+      var dot = ev.target.closest('[data-pin-metric]')
+      if (dot) {
+        var mk = dot.getAttribute('data-pin-metric'), idx = Number(dot.getAttribute('data-pin-idx'))
+        var def = defOf(mk), rows = labsFor(currentProfile(), mk, state.range)
+        if (def && rows[idx]) {
+          state.pinnedPoint = { title: shortTitleOf(def), date: rows[idx].date, value: fmtNum(rows[idx].value, def.decimals), unit: def.unit, org: rows[idx].org }
+          render()
+        }
+        return
+      }
+
+      var actBtn = ev.target.closest('[data-action]')
+      if (actBtn) { handleAction(actBtn.getAttribute('data-action'), actBtn); return }
+    })
+
+    document.addEventListener('change', function (ev) {
+      var t = ev.target
+      if (t.id === 'profile-select') {
+        state.profileId = t.value
+        var prof = currentProfile()
+        state.sel = (prof.dashKeys && prof.dashKeys.length)
+          ? prof.dashKeys.slice()
+          : ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML']
+        state.pinnedPoint = null
+        render()
+      } else if (t.id === 'chart-range') {
+        state.range = t.value; render()
+      } else if (t.id === 'toggle-episodes') {
+        state.showEpisodes = t.checked; render()
+      } else if (t.hasAttribute('data-pick-metric')) {
+        var k = t.getAttribute('data-pick-metric')
+        var idx = state.sel.indexOf(k)
+        if (t.checked && idx < 0) state.sel.push(k)
+        if (!t.checked && idx >= 0) state.sel.splice(idx, 1)
+        render()
+      } else if (t.id === 'trial-type') { state.trialPrefs.type = t.value; render()
+      } else if (t.id === 'trial-region') { state.trialPrefs.region = t.value; render()
+      } else if (t.id === 'trial-subtype') { state.trialPrefs.subtype = t.value; render() }
+    })
+
+    document.addEventListener('input', function (ev) {
+      if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+    })
+
+    if ($('#btn-theme')) $('#btn-theme').onclick = function () {
+      state.themeIdx = (state.themeIdx + 1) % THEMES.length
+      document.documentElement.setAttribute('data-theme', THEMES[state.themeIdx])
+    }
+    if ($('#btn-font')) $('#btn-font').onclick = function () {
+      state.largeFont = !state.largeFont
+      document.documentElement.classList.toggle('large-font', state.largeFont)
+    }
+    if ($('#btn-menu')) $('#btn-menu').onclick = function () {
+      var sb = $('#sidebar'); if (sb) sb.classList.toggle('open')
+    }
+    if ($('#agent-toggle')) $('#agent-toggle').onclick = function () {
+      var p = $('#agent-pane'); if (p) p.classList.toggle('collapsed')
+    }
+    if ($('#btn-agent-close')) $('#btn-agent-close').onclick = function () {
+      var p = $('#agent-pane'); if (p) p.classList.add('collapsed')
+    }
+    if ($('#btn-agent-send')) $('#btn-agent-send').onclick = function () {
+      var inp = $('#agent-input'), body = $('#agent-body')
+      if (!inp || !body || !inp.value.trim()) return
+      var txt = inp.value.trim()
+      body.innerHTML += '<div class="agent-msg user">' + esc(txt) + '</div>' +
+        '<div class="agent-msg bot">（演示模式）已收到脱敏复诊草稿；在 DSH Desktop 宿主态中，右侧将直接承接原生 AI 对话引擎。</div>'
+      inp.value = ''
+      body.scrollTop = body.scrollHeight
+    }
+    if ($('#dialog-close')) $('#dialog-close').onclick = function () { $('#dialog').close() }
+    if ($('#dialog-cancel')) $('#dialog-cancel').onclick = function () { $('#dialog').close() }
+  }
+
+  window.MBO_APP = {
+    info: APP_INFO,
+    state: state,
+    render: render,
+    classifyMboRedFlag: classifyMboRedFlag
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    bindEvents()
+    render()
+  })
 })()
