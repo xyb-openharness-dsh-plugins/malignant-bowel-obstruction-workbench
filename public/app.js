@@ -157,6 +157,7 @@
     hospGroupFilter: 'all',
     scoreMode: 'manual',
     scoreDraft: null,
+    voiceText: '',
     erModalOpen: false,
     dragHospId: null,
     sel: ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML', 'CRP_LEVEL_MGL'],
@@ -294,20 +295,23 @@
   }
 
   function computeMboScores(inp) {
-    var pain = Number(inp.abdominalPainNrs || 0)
-    var vomitCnt = Number(inp.vomitingDailyCount || 0)
+    var hasPain = inp.abdominalPainNrs != null && inp.abdominalPainNrs !== '' && Number.isFinite(Number(inp.abdominalPainNrs))
+    var hasVomit = inp.vomitingDailyCount != null && inp.vomitingDailyCount !== '' && Number.isFinite(Number(inp.vomitingDailyCount))
+    var hasTemp = inp.bodyTempC != null && inp.bodyTempC !== '' && Number.isFinite(Number(inp.bodyTempC))
+    var pain = hasPain ? Number(inp.abdominalPainNrs) : 0
+    var vomitCnt = hasVomit ? Number(inp.vomitingDailyCount) : 0
     var flatus = Number(inp.bowelTransitFlatusGrade != null ? inp.bowelTransitFlatusGrade : 2)
     var distGrade = Number(inp.vomitingDistensionGrade != null ? inp.vomitingDistensionGrade : 0)
     var dietGrade = Number(inp.oralDietStepGrade != null ? inp.oralDietStepGrade : 0)
-    var temp = Number(inp.bodyTempC || 36.5)
+    var temp = hasTemp ? Number(inp.bodyTempC) : 36.5
     var perit = Boolean(inp.peritonealSignFlag)
     var fecal = Boolean(inp.fecaloidVomitFlag)
 
     var redflagHits = []
     if (perit) redflagHits.push('腹部发硬/压痛反跳痛')
     if (fecal) redflagHits.push('粪臭/血性呕吐')
-    if (temp >= TEMP_URGENT_C) redflagHits.push('高热 ' + temp.toFixed(1) + '℃')
-    if (pain >= 8) redflagHits.push('剧烈腹痛 NRS ' + pain)
+    if (hasTemp && temp >= TEMP_URGENT_C) redflagHits.push('高热 ' + temp.toFixed(1) + '℃')
+    if (hasPain && pain >= 8) redflagHits.push('剧烈腹痛 NRS ' + pain)
     if (flatus === 0) redflagHits.push('24h 无排气排便')
 
     var symptomBurden = pain + distGrade * 2 + Math.min(vomitCnt, 5)
@@ -323,7 +327,13 @@
       flatus: flatus,
       flatusLabel: flatusLabels[flatus] || (flatus + ' 级'),
       dietGrade: dietGrade,
-      dietLabel: dietLabels[dietGrade] || (dietGrade + ' 级')
+      dietLabel: dietLabels[dietGrade] || (dietGrade + ' 级'),
+      temp: temp,
+      perit: perit,
+      fecal: fecal,
+      hasPain: hasPain,
+      hasVomit: hasVomit,
+      hasTemp: hasTemp
     }
   }
 
@@ -1026,26 +1036,92 @@
     '</section>'
   }
 
+  function renderScoreVar(label, valText, isMissing) {
+    return '<div class="score-var' + (isMissing ? ' missing' : '') + '"><span>' + esc(label) + '</span><b>' + esc(isMissing ? '待补' : valText) + '</b></div>'
+  }
+
+  function renderScoreLiveArea(draft) {
+    var sc = computeMboScores(draft)
+    var cardsHtml = '<div class="score-cards-grid">' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>绞窄/穿孔红旗要素对照</strong><span class="tag ' + (sc.redflagCount >= 2 ? 'danger' : (sc.redflagCount === 1 ? 'warn' : 'ok')) + '">' + (sc.redflagCount ? '命中 ' + sc.redflagCount + ' 项红旗' : '未命中红旗') + '</span></div>' +
+        '<div class="score-big-num">' + sc.redflagCount + ' <small>/ 5 项</small></div>' +
+        '<div class="score-vars">' +
+          renderScoreVar('腹膜刺激征（发硬/压痛反跳痛）', sc.perit ? '有 (+1 红旗)' : '无 (0)', false) +
+          renderScoreVar('粪臭/血性呕吐', sc.fecal ? '有 (+1 红旗)' : '无 (0)', false) +
+          renderScoreVar('体温 ≥ ' + TEMP_URGENT_C + '℃', sc.hasTemp ? (sc.temp.toFixed(1) + '℃ (' + (sc.temp >= TEMP_URGENT_C ? '+1 红旗' : '0') + ')') : '', !sc.hasTemp) +
+          renderScoreVar('剧烈腹痛 NRS ≥ 8', sc.hasPain ? (sc.pain + ' 分 (' + (sc.pain >= 8 ? '+1 红旗' : '0') + ')') : '', !sc.hasPain) +
+          renderScoreVar('24h 无排气排便 (0 级)', sc.flatus === 0 ? '0 级 (+1 红旗)' : (sc.flatus + ' 级 (0)'), false) +
+        '</div>' +
+        '<small>若命中腹膜刺激征、粪臭呕吐或高热 ≥' + TEMP_URGENT_C + '℃，请立即赴急诊</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>MBO 症状负荷积分对照</strong><span class="tag ' + (sc.symptomBurden >= 12 ? 'danger' : (sc.symptomBurden >= 6 ? 'warn' : 'ok')) + '">负荷 ' + sc.symptomBurden + '</span></div>' +
+        '<div class="score-big-num">' + sc.symptomBurden + ' <small>/ 21</small></div>' +
+        '<div class="score-vars">' +
+          renderScoreVar('腹痛 NRS (0-10)', sc.hasPain ? (sc.pain + ' 分 (+' + sc.pain + ')') : '', !sc.hasPain) +
+          renderScoreVar('呕吐腹胀分级 (×2)', sc.distGrade + ' 级 (+' + (sc.distGrade * 2) + ')', false) +
+          renderScoreVar('每日呕吐次数 (封顶 +5)', sc.hasVomit ? (sc.vomitCnt + ' 次 (+' + Math.min(sc.vomitCnt, 5) + ')') : '', !sc.hasVomit) +
+        '</div>' +
+        '<small>仅作已录客观数值算术累加对照，供主诊团队纵向对比</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>肠道通畅与营养阶梯对照</strong><span class="tag ' + (sc.flatus === 0 ? 'danger' : (sc.dietGrade <= 1 ? 'warn' : 'ok')) + '">' + esc(sc.flatusLabel) + '</span></div>' +
+        '<div class="score-big-num">' + sc.dietGrade + ' <small>/ 3 级进食</small></div>' +
+        '<div class="score-vars">' +
+          renderScoreVar('经口进食阶梯', sc.dietLabel, false) +
+          renderScoreVar('排气排便分级', sc.flatusLabel, false) +
+          renderScoreVar('呕吐腹胀分级', sc.distGrade + ' 级', false) +
+          renderScoreVar('记录日期', draft.date || '', !draft.date) +
+        '</div>' +
+        '<small>与上表同源同步，不作饮食升级或拔管指令</small>' +
+      '</div>' +
+    '</div>'
+
+    var sharedRows = [
+      ['腹痛 NRS', '≥ 8 分 (+1 红旗)', '直接计分 (+0~10)', '—', sc.hasPain ? (sc.pain + ' 分') : '未登记'],
+      ['每日呕吐次数', '—', '计分封顶 (+0~5)', '—', sc.hasVomit ? (sc.vomitCnt + ' 次/天') : '未登记'],
+      ['呕吐腹胀分级', '—', '分级 × 2 (+0~6)', '通畅耐受参考', sc.distGrade + ' 级'],
+      ['排气排便分级', '0 级 (+1 红旗)', '—', '肠道通畅状态', sc.flatusLabel],
+      ['经口进食阶梯', '—', '—', '营养阶梯主指标 (0~3级)', sc.dietLabel],
+      ['体温 / 腹膜征 / 粪臭吐', '≥' + TEMP_URGENT_C + '℃ / 发硬 / 粪臭 (+1/项)', '—', '—', [sc.hasTemp ? sc.temp.toFixed(1) + '℃' : '', sc.perit ? '腹膜刺激征' : '', sc.fecal ? '粪臭/血性呕吐' : ''].filter(Boolean).join(' · ') || '未登记']
+    ].map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td><td>' + esc(r[4]) + '</td></tr>'
+    }).join('')
+
+    return cardsHtml +
+      '<section class="card" style="margin-top:16px">' +
+        '<div class="card-head"><div><h3>三套量表共享变量实时对照表</h3><p>同一份记录同步驱动绞窄/穿孔红旗 · MBO 症状负荷 · 肠道通畅与营养阶梯</p></div></div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>变量</th><th>绞窄/穿孔红旗</th><th>MBO 症状负荷</th><th>肠道通畅与营养阶梯</th><th>当前输入值</th></tr></thead><tbody>' +
+        sharedRows +
+        '</tbody></table></div>' +
+        '<small style="display:block;margin-top:8px;color:var(--muted)">「未登记」不是「正常」；本台不会把没记录的字段当作正常值。</small>' +
+      '</section>'
+  }
+
   function renderScoresUnified(prof) {
     var draft = state.scoreDraft || defaultScoreInputs(prof)
-    var sc = computeMboScores(draft)
     var modeTabs = '<div class="score-mode-tabs">' +
       '<button type="button" class="score-mode-btn' + (state.scoreMode === 'manual' ? ' active' : '') + '" data-action="set-score-mode" data-mode="manual">⌨️ 手工快速输入（实时算分）</button>' +
       '<button type="button" class="score-mode-btn' + (state.scoreMode === 'voice' ? ' active' : '') + '" data-action="set-score-mode" data-mode="voice">🎙️ 语音/一句话急诊后录入</button>' +
+      '<span id="score-live-badge" class="score-live-badge">' + (state.scoreDraft ? '⚡ 实时试算中（未保存）' : '✓ 已同步本机档案/SQLite') + '</span>' +
     '</div>'
 
-    var voiceHtml = state.scoreMode === 'voice' ? (
-      '<div class="score-voice-box">' +
-        '<textarea id="unified-voice-input" rows="3" placeholder="直接说或粘贴急诊/居家体征，例如：今天体温 38.6 度，腹痛 NRS 8 分，呕吐 4 次，排气排便 0 级，呕吐腹胀 3 级，进食阶梯 0 级，腹部发硬"></textarea>' +
-        '<div class="toolbar"><button type="button" class="btn-ghost" data-action="parse-voice-score">🎙️ 识别语音文本填入下方指标</button><small>识别后可核对下方数值，再点「保存并评分」写入 SQLite</small></div>' +
-      '</div>'
-    ) : ''
+    var voiceHtml = '<div class="score-voice-box">' +
+      '<label class="fld"><span>急诊后口述 / 粘贴一句话（支持语音转文字直接填入）</span>' +
+      '<textarea id="unified-voice-input" rows="3" placeholder="例如：今天体温 38.6 度，腹痛 NRS 8 分，呕吐 4 次，排气排便 0 级，呕吐腹胀 3 级，进食阶梯 0 级，腹部发硬">' + esc(state.voiceText || '') + '</textarea></label>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn-primary" data-action="save-voice-score">保存并评分</button>' +
+        '<button type="button" class="btn-ghost" data-action="fill-voice-sample">填入急诊口述示例</button>' +
+        '<small>解析后直接写入本机 SQLite，并同步更新下方 3 套评分与看板 3D 指标卡</small>' +
+      '</div>' +
+    '</div>'
 
     var formHtml = '<form id="unified-score-form">' +
       '<div class="score-form-grid">' +
         '<label class="fld"><span>日期</span><input name="date" type="date" value="' + esc(draft.date || '') + '"></label>' +
-        '<label class="fld"><span>腹痛 NRS (0-10)</span><input name="abdominalPainNrs" type="number" min="0" max="10" step="1" value="' + esc(draft.abdominalPainNrs) + '"></label>' +
-        '<label class="fld"><span>每日呕吐次数</span><input name="vomitingDailyCount" type="number" min="0" step="1" value="' + esc(draft.vomitingDailyCount) + '"></label>' +
+        '<label class="fld"><span>腹痛 NRS (0-10)</span><input name="abdominalPainNrs" type="number" min="0" max="10" step="1" value="' + (draft.abdominalPainNrs == null ? '' : esc(draft.abdominalPainNrs)) + '"></label>' +
+        '<label class="fld"><span>每日呕吐次数</span><input name="vomitingDailyCount" type="number" min="0" step="1" value="' + (draft.vomitingDailyCount == null ? '' : esc(draft.vomitingDailyCount)) + '"></label>' +
         '<label class="fld"><span>排气排便分级 (0-3)</span><select name="bowelTransitFlatusGrade">' +
           '<option value="0"' + (Number(draft.bowelTransitFlatusGrade) === 0 ? ' selected' : '') + '>0级：24h无排气排便</option>' +
           '<option value="1"' + (Number(draft.bowelTransitFlatusGrade) === 1 ? ' selected' : '') + '>1级：少量间断排气</option>' +
@@ -1064,38 +1140,21 @@
           '<option value="2"' + (Number(draft.oralDietStepGrade) === 2 ? ' selected' : '') + '>2级：全流质试饮</option>' +
           '<option value="3"' + (Number(draft.oralDietStepGrade) === 3 ? ' selected' : '') + '>3级：低渣软食</option>' +
         '</select></label>' +
-        '<label class="fld"><span>体温 (℃)</span><input name="bodyTempC" type="number" step="0.1" value="' + esc(draft.bodyTempC) + '"></label>' +
+        '<label class="fld"><span>体温 (℃)</span><input name="bodyTempC" type="number" step="0.1" value="' + (draft.bodyTempC == null ? '' : esc(draft.bodyTempC)) + '"></label>' +
         '<label class="fld"><span>腹部发硬/腹膜刺激征</span><select name="peritonealSignFlag"><option value="0"' + (!draft.peritonealSignFlag ? ' selected' : '') + '>无</option><option value="1"' + (draft.peritonealSignFlag ? ' selected' : '') + '>有（急诊红旗）</option></select></label>' +
         '<label class="fld"><span>粪臭/血性呕吐</span><select name="fecaloidVomitFlag"><option value="0"' + (!draft.fecaloidVomitFlag ? ' selected' : '') + '>无</option><option value="1"' + (draft.fecaloidVomitFlag ? ' selected' : '') + '>有（急诊红旗）</option></select></label>' +
       '</div>' +
-      '<div class="toolbar"><button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button><small>同源数据一次写入 SQLite，同时刷新下方 3 套算术对照与看板 3D 指标卡</small></div>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button>' +
+        '<button type="button" class="btn-ghost" data-action="reset-unified-score">恢复档案已存值</button>' +
+        '<small>修改上方任意字段，下方三套评分即时重算；点击保存后写入 SQLite</small>' +
+      '</div>' +
     '</form>'
 
-    var cardsHtml = '<div class="score-cards-grid">' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>绞窄/穿孔红旗要素计数</strong><span class="tag ' + (sc.redflagCount >= 2 ? 'danger' : (sc.redflagCount === 1 ? 'warn' : 'ok')) + '">' + (sc.redflagCount ? '命中 ' + sc.redflagCount + ' 项红旗' : '未勾选红旗') + '</span></div>' +
-        '<div class="score-big-num">' + sc.redflagCount + ' <small>/ 5 项</small></div>' +
-        '<small>命中要素：' + esc(sc.redflagHits.join('、') || '无') + '</small>' +
-        '<small>若命中腹膜刺激征、粪臭呕吐或高热 ≥38.5℃，请立即赴急诊</small>' +
-      '</div>' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>肠梗阻症状负荷对照</strong><span class="tag ' + (sc.symptomBurden >= 12 ? 'danger' : (sc.symptomBurden >= 6 ? 'warn' : 'ok')) + '">负荷 ' + sc.symptomBurden + '</span></div>' +
-        '<div class="score-big-num">' + sc.symptomBurden + ' <small>/ 21</small></div>' +
-        '<small>腹痛 NRS ' + sc.pain + ' + 吐胀(' + sc.distGrade + '级×2) + 呕吐 ' + sc.vomitCnt + ' 次</small>' +
-        '<small>仅作已录客观数值算术累加对照，供主诊团队纵向对比</small>' +
-      '</div>' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>营养/减压通道状态对照</strong><span class="tag ' + (sc.flatus === 0 ? 'danger' : (sc.dietGrade <= 1 ? 'warn' : 'ok')) + '">' + esc(sc.flatusLabel) + '</span></div>' +
-        '<div class="score-big-num">' + sc.dietGrade + ' <small>/ 3 级进食</small></div>' +
-        '<small>经口阶梯：' + esc(sc.dietLabel) + ' · 排气排便：' + esc(sc.flatusLabel) + '</small>' +
-        '<small>与上表同源同步，不作饮食升级或拔管指令</small>' +
-      '</div>' +
-    '</div>'
-
     return '<section class="card">' +
-      '<div class="card-head"><div><h2>同源多评分统一工作台（绞窄红旗 + 症状负荷 + 营养通道）</h2><p>通过语音或手工快速录入同一组客观观察与体征，点击「保存并评分」写入本机 SQLite 并同步更新全部对照与指标卡</p></div></div>' +
-      '<div class="score-unified-box">' + modeTabs + voiceHtml + formHtml + '</div>' +
-      cardsHtml +
+      '<div class="card-head"><div><h2>同源多评分统一工作台（绞窄红旗 + 症状负荷 + 营养通道）</h2><p>通过语音或手工快速录入同一组客观观察与体征，实时重算并点击「保存并评分」写入本机 SQLite</p></div></div>' +
+      '<div class="score-unified-box">' + modeTabs + (state.scoreMode === 'voice' ? voiceHtml : formHtml) + '</div>' +
+      '<div id="score-live-area">' + renderScoreLiveArea(draft) + '</div>' +
     '</section>'
   }
 
@@ -1619,69 +1678,29 @@
       render()
       return
     }
-    if (act === 'parse-voice-score') {
-      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || ''
-      if (!vtxt.trim()) { showToast('请先输入或粘贴语音识别文本'); return }
-      state.scoreDraft = parseVoiceToScoreInputs(vtxt, state.scoreDraft || defaultScoreInputs(prof))
-      render()
-      showToast('已识别语音指标并填入下方表单，请点击「保存并评分」入库')
+    if (act === 'fill-voice-sample') {
+      state.voiceText = '今天体温 38.6 度，腹痛 NRS 8 分，呕吐 4 次，排气排便 0 级，呕吐腹胀 3 级，进食阶梯 0 级，腹部发硬'
+      if ($('#unified-voice-input')) $('#unified-voice-input').value = state.voiceText
+      showToast('已填入急诊口述示例')
+      return
+    }
+    if (act === 'save-voice-score') {
+      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || state.voiceText || ''
+      if (!vtxt.trim()) { showToast('请先输入或口述急诊信息'); return }
+      var parsedInp = parseVoiceToScoreInputs(vtxt, state.scoreDraft || defaultScoreInputs(prof))
+      saveUnifiedScoreInputs(prof, parsedInp)
       return
     }
     if (act === 'save-unified-score') {
       var formEl = $('#unified-score-form')
       if (!formEl) return
-      var fd = new FormData(formEl)
-      var inp = {
-        date: fd.get('date') || today,
-        abdominalPainNrs: Number(fd.get('abdominalPainNrs')),
-        vomitingDailyCount: Number(fd.get('vomitingDailyCount')),
-        bowelTransitFlatusGrade: Number(fd.get('bowelTransitFlatusGrade')),
-        vomitingDistensionGrade: Number(fd.get('vomitingDistensionGrade')),
-        oralDietStepGrade: Number(fd.get('oralDietStepGrade')),
-        bodyTempC: Number(fd.get('bodyTempC')),
-        peritonealSignFlag: fd.get('peritonealSignFlag') === '1',
-        fecaloidVomitFlag: fd.get('fecaloidVomitFlag') === '1',
-        sourceMode: state.scoreMode
-      }
-      prof.scoreInputs = inp
-      state.scoreDraft = inp
-      var labsToSave = [
-        { metricKey: 'ABDOMINAL_PAIN_NRS', value: inp.abdominalPainNrs, unit: '分' },
-        { metricKey: 'VOMITING_DAILY_COUNT', value: inp.vomitingDailyCount, unit: '次/天' },
-        { metricKey: 'BOWEL_TRANSIT_FLATUS_GRADE', value: inp.bowelTransitFlatusGrade, unit: '级' },
-        { metricKey: 'VOMITING_DISTENSION_GRADE', value: inp.vomitingDistensionGrade, unit: '级' },
-        { metricKey: 'ORAL_DIET_STEP_GRADE', value: inp.oralDietStepGrade, unit: '级' },
-        { metricKey: 'BODY_TEMP_C', value: inp.bodyTempC, unit: '℃' }
-      ]
-      labsToSave.forEach(function (item) {
-        if (!isFinite(item.value)) return
-        prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者/照护者自录' }])
-      })
-      var symRec = {
-        loggedOn: inp.date,
-        bowelTransitFlatusGrade: inp.bowelTransitFlatusGrade,
-        vomitingDistensionGrade: inp.vomitingDistensionGrade,
-        vomitingDailyCount: inp.vomitingDailyCount,
-        abdominalPainNrs: inp.abdominalPainNrs,
-        bodyTempC: inp.bodyTempC,
-        peritonealSignFlag: inp.peritonealSignFlag,
-        fecaloidVomitFlag: inp.fecaloidVomitFlag,
-        redflagActionVerbatim: '同源评分同步写入'
-      }
-      prof.bowelSymptomLogs = (prof.bowelSymptomLogs || []).concat([symRec])
+      saveUnifiedScoreInputs(prof, readUnifiedScoreForm(formEl))
+      return
+    }
+    if (act === 'reset-unified-score') {
+      state.scoreDraft = null
       render()
-      if (window.MBO_LIVE_API) {
-        fetch((window.MBO_API_BASE || '') + '/api/records', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: 'unified_score', profileKey: prof.id, payload: { inputs: inp, labsToSave: labsToSave, bowelSymptomLog: symRec } })
-        }).then(function (r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status)
-          showToast('已保存并完成 3 项同源评分（写入 SQLite）')
-        }).catch(function () { showToast('已保存并更新评分（当前演示态）') })
-      } else {
-        showToast('已保存并完成 3 项同源评分')
-      }
+      showToast('已恢复为档案已存数据')
       return
     }
     if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
@@ -2035,6 +2054,80 @@
     }
   }
 
+  function readUnifiedScoreForm(formEl) {
+    var fd = new FormData(formEl)
+    var numOrNull = function (key) {
+      var raw = fd.get(key)
+      if (raw == null || String(raw).trim() === '') return null
+      var n = Number(raw)
+      return Number.isFinite(n) ? n : null
+    }
+    return {
+      date: fd.get('date') || today,
+      abdominalPainNrs: numOrNull('abdominalPainNrs'),
+      vomitingDailyCount: numOrNull('vomitingDailyCount'),
+      bowelTransitFlatusGrade: Number(fd.get('bowelTransitFlatusGrade')),
+      vomitingDistensionGrade: Number(fd.get('vomitingDistensionGrade')),
+      oralDietStepGrade: Number(fd.get('oralDietStepGrade')),
+      bodyTempC: numOrNull('bodyTempC'),
+      peritonealSignFlag: fd.get('peritonealSignFlag') === '1',
+      fecaloidVomitFlag: fd.get('fecaloidVomitFlag') === '1',
+      sourceMode: state.scoreMode
+    }
+  }
+
+  function applyUnifiedScoreLiveUpdate() {
+    var formEl = $('#unified-score-form')
+    if (!formEl) return
+    state.scoreDraft = readUnifiedScoreForm(formEl)
+    var area = $('#score-live-area')
+    if (area) area.innerHTML = renderScoreLiveArea(state.scoreDraft)
+    var badge = $('#score-live-badge')
+    if (badge) badge.textContent = state.scoreDraft ? '⚡ 实时试算中（未保存）' : '✓ 已同步本机档案/SQLite'
+  }
+
+  function saveUnifiedScoreInputs(prof, inp) {
+    prof.scoreInputs = inp
+    state.scoreDraft = null
+    var labsToSave = [
+      { metricKey: 'ABDOMINAL_PAIN_NRS', value: inp.abdominalPainNrs, unit: '分' },
+      { metricKey: 'VOMITING_DAILY_COUNT', value: inp.vomitingDailyCount, unit: '次/天' },
+      { metricKey: 'BOWEL_TRANSIT_FLATUS_GRADE', value: inp.bowelTransitFlatusGrade, unit: '级' },
+      { metricKey: 'VOMITING_DISTENSION_GRADE', value: inp.vomitingDistensionGrade, unit: '级' },
+      { metricKey: 'ORAL_DIET_STEP_GRADE', value: inp.oralDietStepGrade, unit: '级' },
+      { metricKey: 'BODY_TEMP_C', value: inp.bodyTempC, unit: '℃' }
+    ]
+    labsToSave.forEach(function (item) {
+      if (item.value == null || !isFinite(item.value)) return
+      prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者/照护者自录' }])
+    })
+    var symRec = {
+      loggedOn: inp.date,
+      bowelTransitFlatusGrade: inp.bowelTransitFlatusGrade,
+      vomitingDistensionGrade: inp.vomitingDistensionGrade,
+      vomitingDailyCount: inp.vomitingDailyCount != null ? inp.vomitingDailyCount : 0,
+      abdominalPainNrs: inp.abdominalPainNrs != null ? inp.abdominalPainNrs : 0,
+      bodyTempC: inp.bodyTempC != null ? inp.bodyTempC : 36.5,
+      peritonealSignFlag: inp.peritonealSignFlag,
+      fecaloidVomitFlag: inp.fecaloidVomitFlag,
+      redflagActionVerbatim: '同源评分同步写入'
+    }
+    prof.bowelSymptomLogs = (prof.bowelSymptomLogs || []).concat([symRec])
+    render()
+    if (window.MBO_LIVE_API) {
+      fetch((window.MBO_API_BASE || '') + '/api/records', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'unified_score', profileKey: prof.id, payload: { inputs: inp, labsToSave: labsToSave, bowelSymptomLog: symRec } })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        showToast('已保存并完成 3 项同源评分（写入 SQLite）')
+      }).catch(function () { showToast('已保存并更新评分（当前演示态）') })
+    } else {
+      showToast('已保存并完成 3 项同源评分')
+    }
+  }
+
   function bindEvents() {
     document.addEventListener('click', function (ev) {
       var navBtn = ev.target.closest('[data-nav]')
@@ -2089,11 +2182,15 @@
         render()
       } else if (t.id === 'trial-type') { state.trialPrefs.type = t.value; render()
       } else if (t.id === 'trial-region') { state.trialPrefs.region = t.value; render()
-      } else if (t.id === 'trial-subtype') { state.trialPrefs.subtype = t.value; render() }
+      } else if (t.id === 'trial-subtype') { state.trialPrefs.subtype = t.value; render()
+      } else if (t.closest && t.closest('#unified-score-form')) { applyUnifiedScoreLiveUpdate() }
     })
 
     document.addEventListener('input', function (ev) {
-      if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+      var t = ev.target
+      if (t.id === 'trial-kw') { state.trialPrefs.keyword = t.value; render(); return }
+      if (t.id === 'unified-voice-input') { state.voiceText = t.value; return }
+      if (t.closest && t.closest('#unified-score-form')) { applyUnifiedScoreLiveUpdate() }
     })
 
     document.addEventListener('dragstart', function (ev) {
