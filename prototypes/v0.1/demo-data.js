@@ -4,7 +4,125 @@
 ;(function (global) {
   'use strict'
 
-  var TODAY = '2026-11-28'
+  var TODAY = '2026-11-30'
+
+  var HOSPITAL_MODALITY_GROUPS = [
+    {
+      key: 'surgery',
+      label: '胃肠外科急诊手术组',
+      shortLabel: '胃肠外科手术',
+      gatePrompt: '我已核实该院具备 24 小时急诊胃肠外科剖腹探查/绞窄减压/造口/捷径吻合手术能力'
+    },
+    {
+      key: 'sems',
+      label: '消化内镜 SEMS 支架组',
+      shortLabel: '内镜 SEMS 支架',
+      gatePrompt: '我已核实该院消化内镜中心具备急诊肠道自膨式金属支架（SEMS）置入与透视复位能力'
+    },
+    {
+      key: 'peg_tpn',
+      label: '介入/营养 PEG-J 与 TPN 组',
+      shortLabel: 'PEG-J 与 TPN',
+      gatePrompt: '我已核实该院具备姑息减压 PEG/PEG-J 置管、鼻肠/鼻胃管维护及家庭 TPN 营养支持通路能力'
+    },
+    {
+      key: 'palliative',
+      label: '姑息支持与安宁组',
+      shortLabel: '姑息支持安宁',
+      gatePrompt: '我已核实该院或社区团队具备恶性肠梗阻三联控分泌（奥曲肽/止吐/激素）及居家症状支持能力'
+    }
+  ]
+
+  var PATHWAY_MODALITIES = [
+    {
+      key: 'NG_PEG',
+      title: 'NG/PEG-J 胃肠减压引流',
+      badge: '近端减压 · 快速卸压',
+      resourceGroup: 'peg_tpn',
+      pathAndPrinciple: '经鼻置入鼻胃管（NG）或经皮内镜/影像引导行姑息减压胃造瘘（Venting PEG/PEG-J），直接引出潴留的胃肠液与气体，降低肠腔内压。',
+      tubeAndQol: 'NG 经鼻腔留置易有咽喉异物感与黏膜压迫，多用于急性期短期减压；PEG/PEG-J 经腹壁造口可隐藏于衣物下，免除鼻咽不适，更利居家长期带管。',
+      nutritionAndTransit: '以减压引流为主，部分患者可在医嘱下少量经口啜饮清流质（经造瘘管流出满足口感），但主要能量与水电解质常需联合家庭静脉补液或 TPN。',
+      complications: '鼻胃管移位/脱出、鼻翼压疮、电解质丢失与脱水；PEG 造口周围渗漏、皮肤红肿、管腔堵塞（严禁居家自行高压冲管）。',
+      reintervention: 'NG 长期留置需定期更换；PEG 硅胶管通常可维持数月，若出现外露刻度明显变化或突发引流骤停需返院核查或换管。',
+      thresholdAndAccess: 'NG 在各级医院急诊/病房均高度普及；姑息减压 PEG/PEG-J 需三甲消化内镜或介入营养团队评估腹水与胃壁贴合条件。',
+      whenConsider: '高位/近端梗阻、反复大量呕吐或药物三联仍无法控制腹胀呕吐、且不具备手术或结肠支架条件时的常见讨论路径。',
+      patientReminders: [
+        '每日同一时间记录 24h 引流总量（mL）、颜色性状与外露刻度（cm），发现鲜红血性或骤停立即联系医院。',
+        '保留引流袋低于造口/胃部水平且避免折弯受压；严禁居家自行高压冲管、拔管或随意夹闭。',
+        '若出现口干尿少、乏力抽搐或引流量持续 >1500 mL/天，及时复查血钾血钠并由医生调整补液。'
+      ],
+      doctorQuestions: [
+        '目前鼻胃管减压若需长期带管，是否具备改置腹壁姑息减压 PEG-J 的解剖条件？',
+        '当前每日引流液量下，静脉补液或家庭 TPN 的补钾、补钠及总液量目标应如何核对？'
+      ]
+    },
+    {
+      key: 'TRIAD_MED',
+      title: '奥曲肽+止吐+激素三联控分泌内科保守',
+      badge: '无创保守 · 居家主力',
+      resourceGroup: 'palliative',
+      pathAndPrinciple: '联合生长抑素类似物（如奥曲肽减少消化液分泌）、中枢/外周止吐药（如氟哌啶醇/奥氮平）与短期糖皮质激素（减轻肠壁水肿），缓解呕吐与肠绞痛。',
+      tubeAndQol: '无体表引流管或造口负担，多采用皮下注射或长效缓释制剂居家执行，活动自由度高、舒适度较好。',
+      nutritionAndTransit: '若水肿缓解后恢复排气排便，可在医嘱指导下由 NPO 逐步过渡到清流质/低渣饮食；若持续不完全通畅，仍需静脉营养或补液兜底。',
+      complications: '高血糖（激素相关）、口干嗜睡、注射部位硬结；完全性机械性梗阻若误用胃肠促动力药（如甲氧氯普胺）可能诱发剧烈肠绞痛或穿孔风险。',
+      reintervention: '属于按日或按周期执行的持续控症方案；若三联足疗程后呕吐仍 ≥3–4 次/天或出现绞窄红旗，需及时转急诊重新评估减压/外科路径。',
+      thresholdAndAccess: '肿瘤内科、姑息支持科及部分社区安宁居家团队均可开展，药物可及性高，需提前核对居家皮下注射或护理站衔接。',
+      whenConsider: '多节段腹膜种植粘连、广泛性小肠不全梗阻或患者不适合有创操作时，常作为一线无创症状控制方案。',
+      patientReminders: [
+        '严格按处方原话时间完成奥曲肽、止吐与激素打卡，不自行增减剂量或擅自加用促胃肠动力药。',
+        '每日核对呕吐次数、排气排便分级与腹围变化，若持续加重或出现高热、腹部发硬立即赴急诊。',
+        '使用糖皮质激素期间留意口渴、多饮或血糖波动，复诊时向医生反馈。'
+      ],
+      doctorQuestions: [
+        '若短效奥曲肽皮下注射控制平稳，后续是否可评估换用长效缓释制剂以减少每日注射次数？',
+        '当前处方中哪些属于完全性梗阻时应停用的药物（如促动力药/强刺激性泻药），居家红旗触发时如何处理？'
+      ]
+    },
+    {
+      key: 'SEMS',
+      title: '内镜肠道自膨式金属支架置入',
+      badge: '微创扩腔 · 恢复经肛排便',
+      resourceGroup: 'sems',
+      pathAndPrinciple: '在结肠镜及 X 线透视引导下，将未覆膜或覆膜自膨式金属支架（SEMS）跨越单部位局限性狭窄段释放，撑开肠腔恢复粪便气体通过。',
+      tubeAndQol: '体表无造口袋或鼻胃管，保留自然经肛门排便通路，短期生活质量与尊严感提升明显。',
+      nutritionAndTransit: '支架顺利展开并恢复排气排便后，通常可在医生指导下逐步恢复低渣软食经口营养，无需长期依赖鼻胃管或全静脉营养。',
+      complications: '穿孔（约数个百分点，与既往/同步抗血管或放疗史相关）、支架移位/滑脱、肿瘤向网眼内生长导致再狭窄、粪便嵌塞及里急后重。',
+      reintervention: '中位通畅期常以数月计，需持续监测大便变细、排便天数减少或腹胀复发；再梗阻时可讨论内镜下再置入支架或转外科造口。',
+      thresholdAndAccess: '依赖具备急诊结肠镜及透视条件的消化内镜中心与熟练团队，基层医院普及度有限，需提前锁定具备该能力的定点医院。',
+      whenConsider: '单部位结直肠或十二指肠局限性恶性狭窄（尤其左侧结肠梗阻且未合并穿孔/弥漫腹膜炎）时重点讨论的微创路径。',
+      patientReminders: [
+        '记录支架置入日期、规格型号及每周顺畅排便天数，若大便突然变细、排便中断或出现鲜血便/剧烈下腹痛立即急诊。',
+        '饮食需严格遵循低渣软食原则，避免粗纤维蔬菜、整粒坚果或柿子等易致支架粪石嵌塞的食物。',
+        '严禁自行高压灌肠或使用强刺激性泻药，避免诱发支架段肠壁穿孔。'
+      ],
+      doctorQuestions: [
+        '支架置入后目前计划何时复查腹平片/CT 或内镜评估通畅度？后续全身方案（如抗血管药物）与支架穿孔风险如何权衡？',
+        '若出现大便变细或连续 48 小时无排便，应当直接联系哪位内镜值班医生或急诊通道？'
+      ]
+    },
+    {
+      key: 'SURGERY_STOMA',
+      title: '外科松解/捷径吻合/肠造口',
+      badge: '急诊兜底 · 解除绞窄',
+      resourceGroup: 'surgery',
+      pathAndPrinciple: '通过开腹或腹腔镜行粘连松解、梗阻近远端肠管旁路捷径吻合，或行转流性回肠/结肠造口，直接绕过或切除梗阻段并处理缺血坏死肠管。',
+      tubeAndQol: '若行捷径吻合则无体外造口；若行肠造口需佩戴造口袋并学习造口护理，但可彻底解除梗阻痛吐；术后早期伴随切口恢复期。',
+      nutritionAndTransit: '成功解除梗阻或转流后常可恢复经口进食；高位小肠造口可能出现高流量排泄（>1500 mL/天），需密切监测脱水与电解质。',
+      complications: '吻合口漏、切口感染、腹腔粘连再发梗阻、造口脱垂/回缩或高流量造口所致肾前性脱水及低钾低钠。',
+      reintervention: '单次手术旨在获得较长缓解期，但晚期腹膜广泛转移患者术后再梗阻或无法关瘘风险仍需术前充分沟通。',
+      thresholdAndAccess: '各级三甲医院胃肠外科急诊均具备基本手术条件，但针对既往多次腹部手术或广泛肿瘤粘连的姑息手术，需经验丰富的胃肠外科团队评估。',
+      whenConsider: '怀疑绞窄性肠梗阻/肠缺血/穿孔（急诊绝对指征），或局限性单一梗阻且体力状态（PS 评分）尚可耐受麻醉手术时由外科医生评估。',
+      patientReminders: [
+        '一旦出现剧烈持续腹痛、腹部发硬压痛反跳痛、高热寒战或呕吐粪臭物，立即送往具备急诊胃肠外科手术能力的医院。',
+        '带齐既往手术记录、最近一次腹部增强 CT 胶片/二维码与用药清单，供急诊外科医生 30 秒判断手术指征。',
+        '术后留置造口者每日记录造口 24h 排泄量与尿量，警惕高流量造口脱水。'
+      ],
+      doctorQuestions: [
+        '结合最近一次增强 CT 与体格检查，当前是否存在局限性梗阻可考虑外科捷径吻合或造口？',
+        '若发生急性绞窄或穿孔急诊入院，家属应在第一时间向急诊外科提供哪些关键既往手术与病理信息？'
+      ]
+    }
+  ]
 
   var METRIC_GROUPS = [
     { key: 'bowel_transit_symptoms', title: '1. 排气排便与梗阻核心症状' },
@@ -879,6 +997,50 @@
       { name: '华东示范肿瘤医院', dept: '妇瘤内科 / 肿瘤姑息支持科 / 临床营养门诊', contact: '周三上午姑息联合门诊 · 急诊绿色通道 24h' },
       { name: '静安社区卫生服务中心安宁居家护理站', dept: 'PICC 导管维护与居家上门随访', contact: '每周二上午上门冲封管换膜' }
     ],
+    emergencyHospitals: [
+      {
+        id: 'hosp-a-1',
+        rank: 1,
+        modalityGroup: 'palliative',
+        name: '华东示范肿瘤医院（姑息与营养联合中心）',
+        dept: '肿瘤姑息支持科 / 临床营养与日间输液中心',
+        doctor: '林主任（MBO 三联控症与居家 TPN 团队）',
+        phone: '021-6000-1120',
+        address: '住院部 6 楼姑息病房（距家 20 分钟车程）',
+        greenChannel: '24h 姑息急诊绿色通道 · PICC 维护与 TPN 处方',
+        capabilities: ['奥曲肽/止吐/激素三联', '家庭 TPN 与电解质纠偏'],
+        capabilityVerified: true,
+        note: '主诊团队所在院区，掌握全部卵巢癌腹膜转移及既往减压病史'
+      },
+      {
+        id: 'hosp-a-2',
+        rank: 2,
+        modalityGroup: 'peg_tpn',
+        name: '华东示范综合医院（介入与消化营养科）',
+        dept: '消化内镜与介入营养通路组 / 急诊留观室',
+        doctor: '张副主任医师（PEG-J 减压置管专家）',
+        phone: '021-6000-2120',
+        address: '门急诊楼 2 楼内镜介入区（距家 28 分钟车程）',
+        greenChannel: '急诊鼻胃管/PEG-J 评估与置管通道',
+        capabilities: ['NG 置管减压', '姑息减压 PEG/PEG-J'],
+        capabilityVerified: true,
+        note: '若三联保守无法压住呕吐、需长期居家减压时优先对接'
+      },
+      {
+        id: 'hosp-a-3',
+        rank: 3,
+        modalityGroup: 'surgery',
+        name: '市第一示范医院（急诊胃肠外科）',
+        dept: '胃肠外科急诊抢救区',
+        doctor: '急诊胃肠外科值班二线团队',
+        phone: '021-6000-3120',
+        address: '急诊楼 1 楼创伤与急腹症抢救区（距家 15 分钟）',
+        greenChannel: '24h 急腹症/绞窄穿孔急诊 CT 与手术绿道',
+        capabilities: ['24h 急诊剖腹探查', '绞窄减压/造口'],
+        capabilityVerified: true,
+        note: '出现剧烈腹痛、腹部发硬压痛反跳痛或高热粪臭呕吐时就近急诊兜底'
+      }
+    ],
     savedTrials: [
       {
         nctId: 'NCT01126879',
@@ -1268,6 +1430,50 @@
     hospitals: [
       { name: '华南示范大学附属医院', dept: '消化内镜中心 / 胃肠外科 / 结直肠肿瘤内科', contact: '急诊外科 24h · 内镜介入专病门诊周二/周四' }
     ],
+    emergencyHospitals: [
+      {
+        id: 'hosp-b-1',
+        rank: 1,
+        modalityGroup: 'sems',
+        name: '华南示范大学附属医院（消化内镜中心）',
+        dept: '消化内镜微创介入中心 / 结直肠专科',
+        doctor: '陈主任（结肠 SEMS 支架原置入团队）',
+        phone: '020-8000-1120',
+        address: '医技楼 4 楼内镜中心（距家 25 分钟）',
+        greenChannel: '24h 急诊内镜支架再通/二期支架绿色通道',
+        capabilities: ['结肠 SEMS 置入', '内镜支架再通评估'],
+        capabilityVerified: true,
+        note: '2026-01-28 原支架（22×90mm USEMS）置入医院，保留完整内镜影像'
+      },
+      {
+        id: 'hosp-b-2',
+        rank: 2,
+        modalityGroup: 'surgery',
+        name: '华南示范大学附属医院（急诊胃肠外科）',
+        dept: '胃肠外科急诊 / 急腹症抢救区',
+        doctor: '周教授团队（结直肠梗阻造口与捷径吻合）',
+        phone: '020-8000-2120',
+        address: '急诊楼 1 楼抢救区（同院区一体化衔接）',
+        greenChannel: '24h 急诊转流造口/穿孔抢救手术通道',
+        capabilities: ['急诊乙状结肠/横结肠造口', '支架穿孔急诊手术'],
+        capabilityVerified: true,
+        note: '若近端结肠扩张 >60mm 合并腹膜炎或支架不可再通时转外科造口'
+      },
+      {
+        id: 'hosp-b-3',
+        rank: 3,
+        modalityGroup: 'peg_tpn',
+        name: '广州市示范肿瘤中心（营养与减压支持组）',
+        dept: '综合姑息与临床营养支持科',
+        doctor: '吴医师（经鼻肠梗阻导管与营养补液组）',
+        phone: '020-8000-3120',
+        address: '住院部 3 楼综合支持病区（距家 30 分钟）',
+        greenChannel: '急诊减压管置入与水电解质纠正通道',
+        capabilities: ['NG/肠梗阻导管减压', '静脉营养纠偏'],
+        capabilityVerified: true,
+        note: '备选减压与电解质纠正支持院区'
+      }
+    ],
     savedTrials: [
       {
         nctId: 'NCT03468504',
@@ -1283,6 +1489,8 @@
 
   global.DEMO_DATA = {
     TODAY: TODAY,
+    HOSPITAL_MODALITY_GROUPS: HOSPITAL_MODALITY_GROUPS,
+    PATHWAY_MODALITIES: PATHWAY_MODALITIES,
     METRIC_GROUPS: METRIC_GROUPS,
     METRIC_DEFS: METRIC_DEFS,
     TRIAL_SAMPLES: TRIAL_SAMPLES,

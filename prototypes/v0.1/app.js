@@ -9,7 +9,7 @@
 ;(function () {
   'use strict'
 
-  var APP_INFO = { version: 'v0.1.0', build: '2026-11-28' }
+  var APP_INFO = { version: 'v0.2.0', build: '2026-11-30' }
   var THEMES = ['healing-paper', 'warm-cream', 'night-calm']
   var TEMP_URGENT_C = 38.5
 
@@ -86,9 +86,10 @@
     },
     {
       key: 'treatment',
-      label: '梗阻发作与影像',
-      sub: '多次独立发作与CT原文',
+      label: '路径对比与发作',
+      sub: '4路径管理卡与发作/CT原文',
       subs: [
+        { key: 'modality_cards', label: 'NG/PEG · 三联 · SEMS · 外科管理卡' },
         { key: 'regimen_plan', label: '发作与减压/支架泳道历程' },
         { key: 'etiology', label: '原发肿瘤与梗阻定位原话' },
         { key: 'ct_imaging', label: '腹部 CT 与立位平片原文' }
@@ -96,9 +97,10 @@
     },
     {
       key: 'care',
-      label: '居家观察与三联',
-      sub: '排气呕吐/引流/三联/TPN/支架',
+      label: '评分与居家观察',
+      sub: '同源多评分/引流/三联/TPN/支架',
       subs: [
+        { key: 'scores_unified', label: '同源多评分（保存并评分）' },
         { key: 'bowel_symptom', label: '排气排便与呕吐腹胀' },
         { key: 'decompression_drain', label: 'NG/PEG 引流与造口观察' },
         { key: 'triad_meds', label: '奥曲肽/止吐/激素三联打卡' },
@@ -145,12 +147,18 @@
       dashboard: 'overview',
       metrics: 'cards',
       timeline: 'chart',
-      treatment: 'regimen_plan',
-      care: 'bowel_symptom',
+      treatment: 'modality_cards',
+      care: 'scores_unified',
       trials: 'match',
       records: 'docs',
       visits: 'goals'
     },
+    selectedModality: 'NG_PEG',
+    hospGroupFilter: 'all',
+    scoreMode: 'manual',
+    scoreDraft: null,
+    erModalOpen: false,
+    dragHospId: null,
     sel: ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML', 'CRP_LEVEL_MGL'],
     range: 'all',
     showEpisodes: true,
@@ -189,6 +197,134 @@
     var ds = metricDefs()
     for (var i = 0; i < ds.length; i++) if (ds[i].key === key) return ds[i]
     return null
+  }
+
+  function modalityGroups() { return data().HOSPITAL_MODALITY_GROUPS || [] }
+  function pathwayModalities() { return data().PATHWAY_MODALITIES || [] }
+  function groupInfoOf(key) {
+    var gs = modalityGroups()
+    for (var i = 0; i < gs.length; i++) if (gs[i].key === key) return gs[i]
+    return { key: key || 'surgery', label: key || '应急医院组', shortLabel: key || '应急组', gatePrompt: '我已核实该院具备对应急诊处置能力' }
+  }
+
+  function getEmergencyHospitals(prof) {
+    if (Array.isArray(prof.emergencyHospitals) && prof.emergencyHospitals.length) return prof.emergencyHospitals
+    return (prof.hospitals || []).map(function (h, idx) {
+      return {
+        id: 'hosp-legacy-' + idx,
+        rank: idx + 1,
+        modalityGroup: 'palliative',
+        name: h.name,
+        dept: h.dept || '',
+        doctor: '',
+        phone: h.contact || '',
+        address: '',
+        greenChannel: '',
+        capabilities: [],
+        capabilityVerified: true,
+        note: ''
+      }
+    })
+  }
+
+  function persistEmergencyHospitals(prof, list) {
+    var normalized = list.map(function (item, idx) {
+      item.rank = idx + 1
+      return item
+    })
+    prof.emergencyHospitals = normalized
+    render()
+    if (window.MBO_LIVE_API) {
+      fetch((window.MBO_API_BASE || '') + '/api/records', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'emergency_hospitals', profileKey: prof.id, payload: { list: normalized } })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        showToast('应急医院顺位已保存至本机 SQLite')
+      }).catch(function () { showToast('已更新应急医院排序（演示态）') })
+    } else {
+      showToast('已更新应急医院排序与首选标记')
+    }
+  }
+
+  function getLatestVal(prof, key) {
+    var rows = labsFor(prof, key, 'all')
+    return rows.length ? rows[rows.length - 1].value : null
+  }
+
+  function defaultScoreInputs(prof) {
+    if (prof.scoreInputs && typeof prof.scoreInputs === 'object') return prof.scoreInputs
+    var sym = filterPublicRecords(prof.bowelSymptomLogs).slice(-1)[0] || {}
+    var nut = filterPublicRecords(prof.oralNutritionTpnLogs).slice(-1)[0] || {}
+    return {
+      date: data().TODAY || '2026-11-30',
+      abdominalPainNrs: sym.abdominalPainNrs != null ? sym.abdominalPainNrs : 3,
+      vomitingDailyCount: sym.vomitingDailyCount != null ? sym.vomitingDailyCount : 0,
+      bowelTransitFlatusGrade: sym.bowelTransitFlatusGrade != null ? sym.bowelTransitFlatusGrade : 2,
+      vomitingDistensionGrade: sym.vomitingDistensionGrade != null ? sym.vomitingDistensionGrade : 1,
+      oralDietStepGrade: nut.oralDietStepGrade != null ? nut.oralDietStepGrade : 2,
+      bodyTempC: sym.bodyTempC != null ? sym.bodyTempC : 36.7,
+      peritonealSignFlag: Boolean(sym.peritonealSignFlag),
+      fecaloidVomitFlag: Boolean(sym.fecaloidVomitFlag),
+      sourceMode: 'manual'
+    }
+  }
+
+  function parseVoiceToScoreInputs(text, base) {
+    var out = Object.assign({}, base, { sourceMode: 'voice' })
+    var t = String(text || '')
+    var mTemp = t.match(/体温[^0-9]{0,6}(\d{2}(?:\.\d+)?)/) || t.match(/(\d{2}(?:\.\d+)?)\s*[℃度]/)
+    if (mTemp) out.bodyTempC = Number(mTemp[1])
+    var mPain = t.match(/(?:腹痛|疼痛|NRS|痛感)[^0-9]{0,6}(\d+(?:\.\d+)?)/i)
+    if (mPain) out.abdominalPainNrs = Math.min(10, Math.max(0, Number(mPain[1])))
+    var mVomit = t.match(/(?:呕吐|吐了)[^0-9]{0,6}(\d+)\s*次/)
+    if (mVomit) out.vomitingDailyCount = Number(mVomit[1])
+    var mFlatus = t.match(/排气排便[^0-9]{0,6}([0-3])/)
+    if (mFlatus) out.bowelTransitFlatusGrade = Number(mFlatus[1])
+    else if (/无排气|停止排气|完全没排气/.test(t)) out.bowelTransitFlatusGrade = 0
+    var mDist = t.match(/呕吐腹胀[^0-9]{0,6}([0-3])/)
+    if (mDist) out.vomitingDistensionGrade = Number(mDist[1])
+    var mDiet = t.match(/(?:经口进食|进食阶梯|试饮)[^0-9]{0,6}([0-3])/)
+    if (mDiet) out.oralDietStepGrade = Number(mDiet[1])
+    else if (/禁食|NPO/i.test(t)) out.oralDietStepGrade = 0
+    if (/腹部发硬|压痛|反跳痛|板状腹|腹膜刺激/.test(t)) out.peritonealSignFlag = true
+    if (/粪臭|血性呕吐|咖啡渣/.test(t)) out.fecaloidVomitFlag = true
+    return out
+  }
+
+  function computeMboScores(inp) {
+    var pain = Number(inp.abdominalPainNrs || 0)
+    var vomitCnt = Number(inp.vomitingDailyCount || 0)
+    var flatus = Number(inp.bowelTransitFlatusGrade != null ? inp.bowelTransitFlatusGrade : 2)
+    var distGrade = Number(inp.vomitingDistensionGrade != null ? inp.vomitingDistensionGrade : 0)
+    var dietGrade = Number(inp.oralDietStepGrade != null ? inp.oralDietStepGrade : 0)
+    var temp = Number(inp.bodyTempC || 36.5)
+    var perit = Boolean(inp.peritonealSignFlag)
+    var fecal = Boolean(inp.fecaloidVomitFlag)
+
+    var redflagHits = []
+    if (perit) redflagHits.push('腹部发硬/压痛反跳痛')
+    if (fecal) redflagHits.push('粪臭/血性呕吐')
+    if (temp >= TEMP_URGENT_C) redflagHits.push('高热 ' + temp.toFixed(1) + '℃')
+    if (pain >= 8) redflagHits.push('剧烈腹痛 NRS ' + pain)
+    if (flatus === 0) redflagHits.push('24h 无排气排便')
+
+    var symptomBurden = pain + distGrade * 2 + Math.min(vomitCnt, 5)
+    var dietLabels = ['0级 NPO 禁食', '1级 仅啜饮清流', '2级 全流质试饮', '3级 低渣软食']
+    var flatusLabels = ['0级 无排气排便', '1级 少量间断排气', '2级 排气通畅稀便', '3级 规律软便']
+    return {
+      redflagHits: redflagHits,
+      redflagCount: redflagHits.length,
+      symptomBurden: symptomBurden,
+      pain: pain,
+      vomitCnt: vomitCnt,
+      distGrade: distGrade,
+      flatus: flatus,
+      flatusLabel: flatusLabels[flatus] || (flatus + ' 级'),
+      dietGrade: dietGrade,
+      dietLabel: dietLabels[dietGrade] || (dietGrade + ' 级')
+    }
   }
 
   function filterPublicRecords(rows) {
@@ -532,6 +668,14 @@
       return d ? metricCardHtml(prof, d) : ''
     }).join('')
 
+    var loopBar = '<div class="loop-step-bar">' +
+      '<button type="button" class="loop-step-pill active" data-action="go-sub" data-to="treatment" data-sub="modality_cards">① 4路径管理对比卡（NG/PEG·三联·SEMS·外科）</button>' +
+      '<button type="button" class="loop-step-pill" data-action="go-sub" data-to="records" data-sub="hospitals">② 应急医院和医生（TOP 1-3 拖拽/防送错）</button>' +
+      '<button type="button" class="loop-step-pill" data-action="open-sos">③ 🚨 急诊红旗与交接卡</button>' +
+      '<button type="button" class="loop-step-pill" data-action="open-er-card">④ 🚑 30秒急诊医生接手卡</button>' +
+      '<button type="button" class="loop-step-pill" data-action="go-sub" data-to="care" data-sub="scores_unified">⑤ 同源多评分（保存并评分）</button>' +
+    '</div>'
+
     return '<div class="redflag-banner" role="region" aria-label="绞窄性肠梗阻与腹膜炎急诊红旗首屏提示">' +
       '<div><strong>🚨 绞窄性肠梗阻 / 腹膜炎 / 粪臭呕吐急诊红旗（首屏零滚动直达）</strong>' +
       '<p>若出现「剧烈持续腹痛或腹部发硬压痛反跳痛 + 高热 ≥38.5℃ 寒战 + 粪臭样或血性呕吐 + 连续 &gt;24h 无排气排便且腹胀迅速加重」，请<strong>立即拨打 120 或前往就近急诊</strong>，勿居家等待。最近核对：' + esc(rfStatus.why) + '</p></div>' +
@@ -540,6 +684,7 @@
         '<button type="button" class="btn-ghost" data-action="add-bowel-symptom">＋ 记今日观察</button>' +
       '</div>' +
     '</div>' +
+    loopBar +
     '<section class="card hero-card">' +
       '<div class="hero-top">' +
         '<div>' +
@@ -779,7 +924,69 @@
     '</section>'
   }
 
+  function renderModalityCardsSection(prof) {
+    var mods = pathwayModalities()
+    var activeMod = mods[0]
+    for (var i = 0; i < mods.length; i++) if (mods[i].key === state.selectedModality) activeMod = mods[i]
+    var allHosps = getEmergencyHospitals(prof)
+    var linkedHosps = activeMod ? allHosps.filter(function (h) { return h.modalityGroup === activeMod.resourceGroup }) : []
+
+    var cardsHtml = '<div class="modality-grid">' + mods.map(function (m) {
+      var isAct = activeMod && m.key === activeMod.key
+      var cnt = allHosps.filter(function (h) { return h.modalityGroup === m.resourceGroup }).length
+      return '<button type="button" class="modality-card' + (isAct ? ' active' : '') + '" data-action="select-modality" data-modality="' + esc(m.key) + '">' +
+        '<div class="modality-head"><strong>' + esc(m.title) + '</strong><span class="modality-badge">' + esc(m.badge) + '</span></div>' +
+        '<div class="modality-rows">' +
+          '<div><b>路径：</b>' + esc(m.pathAndPrinciple) + '</div>' +
+          '<div><b>带管/生活：</b>' + esc(m.tubeAndQol) + '</div>' +
+          '<div><b>风险提醒：</b>' + esc(m.complications) + '</div>' +
+          '<div><b>关联医疗资源：</b>已绑定 ' + cnt + ' 家对应医院/专家组（点击查看明细 →）</div>' +
+        '</div>' +
+      '</button>'
+    }).join('') + '</div>'
+
+    var detailHtml = activeMod ? (
+      '<div class="modality-detail-box">' +
+        '<div class="card-head">' +
+          '<div><h3>' + esc(activeMod.title) + ' — 适应情景、风险提醒与关联医疗资源</h3><p>以下仅作客观信息整理与患者提醒；具体干预路径选择、评估与结论由主诊医生做出。</p></div>' +
+          '<button type="button" class="btn-primary" data-action="jump-hosp-group" data-group="' + esc(activeMod.resourceGroup) + '">管理该路径关联医院和医生 →</button>' +
+        '</div>' +
+        '<div class="kv-grid">' +
+          '<div class="kv-item"><span>常见讨论情景</span><strong>' + esc(activeMod.whenConsider) + '</strong></div>' +
+          '<div class="kv-item"><span>营养与消化吸收通道</span><strong>' + esc(activeMod.nutritionAndTransit) + '</strong></div>' +
+          '<div class="kv-item"><span>再次干预/通畅期与普及度</span><strong>' + esc(activeMod.reintervention + ' · ' + activeMod.thresholdAndAccess) + '</strong></div>' +
+        '</div>' +
+        '<h4 class="sub-h3">患者居家观察与防踩坑提醒</h4>' +
+        '<ul class="list">' + activeMod.patientReminders.map(function (r) { return '<li><div>' + esc(r) + '</div></li>' }).join('') + '</ul>' +
+        '<h4 class="sub-h3">复诊可带去问医生的问题</h4>' +
+        '<ul class="list">' + activeMod.doctorQuestions.map(function (q) { return '<li><div>' + esc(q) + '</div></li>' }).join('') + '</ul>' +
+        '<h4 class="sub-h3">该路径对应的医疗资源（' + esc(groupInfoOf(activeMod.resourceGroup).label) + '）</h4>' +
+        (linkedHosps.length ? ('<ul class="list">' + linkedHosps.map(function (h, idx) {
+          return '<li><div><strong>' + (idx === 0 ? '🏠❤️ ' : '') + esc(h.name) + ' · ' + esc(h.dept) + '</strong><small>专家/团队：' + esc(h.doctor || '值班团队') + ' · 电话：' + esc(h.phone || '—') + ' · 通道：' + esc(h.greenChannel || '—') + '</small></div></li>'
+        }).join('') + '</ul>') : '<p class="muted">该路径暂未绑定医院，请点击右上角按钮添加。</p>') +
+      '</div>'
+    ) : ''
+
+    var tableHtml = '<div class="table-wrap"><table class="compare-table">' +
+      '<thead><tr><th>对比维度</th><th>NG/PEG-J 胃肠减压引流</th><th>奥曲肽+止吐+激素三联保守</th><th>内镜肠道 SEMS 支架置入</th><th>外科松解/捷径/肠造口</th></tr></thead>' +
+      '<tbody>' +
+        '<tr><td><b>操作路径与原理</b></td>' + mods.map(function (m) { return '<td>' + esc(m.pathAndPrinciple) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>体表带管与生活质量</b></td>' + mods.map(function (m) { return '<td>' + esc(m.tubeAndQol) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>营养与消化吸收通道</b></td>' + mods.map(function (m) { return '<td>' + esc(m.nutritionAndTransit) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>典型风险与并发症</b></td>' + mods.map(function (m) { return '<td>' + esc(m.complications) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>再次干预/通畅期</b></td>' + mods.map(function (m) { return '<td>' + esc(m.reintervention) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>医疗资源与普及度</b></td>' + mods.map(function (m) { return '<td>' + esc(m.thresholdAndAccess) + '</td>' }).join('') + '</tr>' +
+      '</tbody></table></div>'
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>恶性肠梗阻 4 路径管理对比卡与 6 维横向表</h2><p>点击任意卡片了解适应情景、风险提醒与对应医疗资源；不同干预路径对应的医院与专家团队不同，评估与决策严格由医生做出。</p></div></div>' +
+      cardsHtml + detailHtml +
+      '<h3 class="sub-h3">四路径六维度横向对比一览表</h3>' + tableHtml +
+    '</section>'
+  }
+
   function renderTreatment(prof, sub) {
+    if (sub === 'modality_cards') return renderModalityCardsSection(prof)
     if (sub === 'etiology') {
       return '<section class="card">' +
         '<div class="card-head"><div><h2>原发肿瘤、梗阻解剖部位与管理方案病历原话照录</h2><p>系统绝不自动推算梗阻性质、是否完全性梗阻或手术指征，全部照抄病历与出院小结原文</p></div></div>' +
@@ -819,7 +1026,81 @@
     '</section>'
   }
 
+  function renderScoresUnified(prof) {
+    var draft = state.scoreDraft || defaultScoreInputs(prof)
+    var sc = computeMboScores(draft)
+    var modeTabs = '<div class="score-mode-tabs">' +
+      '<button type="button" class="score-mode-btn' + (state.scoreMode === 'manual' ? ' active' : '') + '" data-action="set-score-mode" data-mode="manual">⌨️ 手工快速输入（实时算分）</button>' +
+      '<button type="button" class="score-mode-btn' + (state.scoreMode === 'voice' ? ' active' : '') + '" data-action="set-score-mode" data-mode="voice">🎙️ 语音/一句话急诊后录入</button>' +
+    '</div>'
+
+    var voiceHtml = state.scoreMode === 'voice' ? (
+      '<div class="score-voice-box">' +
+        '<textarea id="unified-voice-input" rows="3" placeholder="直接说或粘贴急诊/居家体征，例如：今天体温 38.6 度，腹痛 NRS 8 分，呕吐 4 次，排气排便 0 级，呕吐腹胀 3 级，进食阶梯 0 级，腹部发硬"></textarea>' +
+        '<div class="toolbar"><button type="button" class="btn-ghost" data-action="parse-voice-score">🎙️ 识别语音文本填入下方指标</button><small>识别后可核对下方数值，再点「保存并评分」写入 SQLite</small></div>' +
+      '</div>'
+    ) : ''
+
+    var formHtml = '<form id="unified-score-form">' +
+      '<div class="score-form-grid">' +
+        '<label class="fld"><span>日期</span><input name="date" type="date" value="' + esc(draft.date || '') + '"></label>' +
+        '<label class="fld"><span>腹痛 NRS (0-10)</span><input name="abdominalPainNrs" type="number" min="0" max="10" step="1" value="' + esc(draft.abdominalPainNrs) + '"></label>' +
+        '<label class="fld"><span>每日呕吐次数</span><input name="vomitingDailyCount" type="number" min="0" step="1" value="' + esc(draft.vomitingDailyCount) + '"></label>' +
+        '<label class="fld"><span>排气排便分级 (0-3)</span><select name="bowelTransitFlatusGrade">' +
+          '<option value="0"' + (Number(draft.bowelTransitFlatusGrade) === 0 ? ' selected' : '') + '>0级：24h无排气排便</option>' +
+          '<option value="1"' + (Number(draft.bowelTransitFlatusGrade) === 1 ? ' selected' : '') + '>1级：少量间断排气</option>' +
+          '<option value="2"' + (Number(draft.bowelTransitFlatusGrade) === 2 ? ' selected' : '') + '>2级：排气通畅稀便</option>' +
+          '<option value="3"' + (Number(draft.bowelTransitFlatusGrade) === 3 ? ' selected' : '') + '>3级：规律软便</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>呕吐腹胀分级 (0-3)</span><select name="vomitingDistensionGrade">' +
+          '<option value="0"' + (Number(draft.vomitingDistensionGrade) === 0 ? ' selected' : '') + '>0级：无吐无胀</option>' +
+          '<option value="1"' + (Number(draft.vomitingDistensionGrade) === 1 ? ' selected' : '') + '>1级：轻度餐后胀/吐1次</option>' +
+          '<option value="2"' + (Number(draft.vomitingDistensionGrade) === 2 ? ' selected' : '') + '>2级：中度持续胀/吐2-3次</option>' +
+          '<option value="3"' + (Number(draft.vomitingDistensionGrade) === 3 ? ' selected' : '') + '>3级：紧绷腹胀/吐≥4次</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>经口进食阶梯 (0-3)</span><select name="oralDietStepGrade">' +
+          '<option value="0"' + (Number(draft.oralDietStepGrade) === 0 ? ' selected' : '') + '>0级：NPO 禁食</option>' +
+          '<option value="1"' + (Number(draft.oralDietStepGrade) === 1 ? ' selected' : '') + '>1级：仅啜饮清流</option>' +
+          '<option value="2"' + (Number(draft.oralDietStepGrade) === 2 ? ' selected' : '') + '>2级：全流质试饮</option>' +
+          '<option value="3"' + (Number(draft.oralDietStepGrade) === 3 ? ' selected' : '') + '>3级：低渣软食</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>体温 (℃)</span><input name="bodyTempC" type="number" step="0.1" value="' + esc(draft.bodyTempC) + '"></label>' +
+        '<label class="fld"><span>腹部发硬/腹膜刺激征</span><select name="peritonealSignFlag"><option value="0"' + (!draft.peritonealSignFlag ? ' selected' : '') + '>无</option><option value="1"' + (draft.peritonealSignFlag ? ' selected' : '') + '>有（急诊红旗）</option></select></label>' +
+        '<label class="fld"><span>粪臭/血性呕吐</span><select name="fecaloidVomitFlag"><option value="0"' + (!draft.fecaloidVomitFlag ? ' selected' : '') + '>无</option><option value="1"' + (draft.fecaloidVomitFlag ? ' selected' : '') + '>有（急诊红旗）</option></select></label>' +
+      '</div>' +
+      '<div class="toolbar"><button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button><small>同源数据一次写入 SQLite，同时刷新下方 3 套算术对照与看板 3D 指标卡</small></div>' +
+    '</form>'
+
+    var cardsHtml = '<div class="score-cards-grid">' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>绞窄/穿孔红旗要素计数</strong><span class="tag ' + (sc.redflagCount >= 2 ? 'danger' : (sc.redflagCount === 1 ? 'warn' : 'ok')) + '">' + (sc.redflagCount ? '命中 ' + sc.redflagCount + ' 项红旗' : '未勾选红旗') + '</span></div>' +
+        '<div class="score-big-num">' + sc.redflagCount + ' <small>/ 5 项</small></div>' +
+        '<small>命中要素：' + esc(sc.redflagHits.join('、') || '无') + '</small>' +
+        '<small>若命中腹膜刺激征、粪臭呕吐或高热 ≥38.5℃，请立即赴急诊</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>肠梗阻症状负荷对照</strong><span class="tag ' + (sc.symptomBurden >= 12 ? 'danger' : (sc.symptomBurden >= 6 ? 'warn' : 'ok')) + '">负荷 ' + sc.symptomBurden + '</span></div>' +
+        '<div class="score-big-num">' + sc.symptomBurden + ' <small>/ 21</small></div>' +
+        '<small>腹痛 NRS ' + sc.pain + ' + 吐胀(' + sc.distGrade + '级×2) + 呕吐 ' + sc.vomitCnt + ' 次</small>' +
+        '<small>仅作已录客观数值算术累加对照，供主诊团队纵向对比</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>营养/减压通道状态对照</strong><span class="tag ' + (sc.flatus === 0 ? 'danger' : (sc.dietGrade <= 1 ? 'warn' : 'ok')) + '">' + esc(sc.flatusLabel) + '</span></div>' +
+        '<div class="score-big-num">' + sc.dietGrade + ' <small>/ 3 级进食</small></div>' +
+        '<small>经口阶梯：' + esc(sc.dietLabel) + ' · 排气排便：' + esc(sc.flatusLabel) + '</small>' +
+        '<small>与上表同源同步，不作饮食升级或拔管指令</small>' +
+      '</div>' +
+    '</div>'
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>同源多评分统一工作台（绞窄红旗 + 症状负荷 + 营养通道）</h2><p>通过语音或手工快速录入同一组客观观察与体征，点击「保存并评分」写入本机 SQLite 并同步更新全部对照与指标卡</p></div></div>' +
+      '<div class="score-unified-box">' + modeTabs + voiceHtml + formHtml + '</div>' +
+      cardsHtml +
+    '</section>'
+  }
+
   function renderCare(prof, sub) {
+    if (sub === 'scores_unified') return renderScoresUnified(prof)
     if (sub === 'decompression_drain') {
       var drs = filterPublicRecords(prof.decompressionDrainLogs)
       return '<section class="card">' +
@@ -979,13 +1260,54 @@
     }
 
     if (sub === 'hospitals') {
-      var hs = prof.hospitals || []
+      var allHosps = getEmergencyHospitals(prof)
+      var groups = modalityGroups()
+      var filteredHosps = state.hospGroupFilter === 'all'
+        ? allHosps
+        : allHosps.filter(function (h) { return h.modalityGroup === state.hospGroupFilter })
+
+      var filterPills = '<div class="toolbar wrap">' +
+        '<button type="button" class="loop-step-pill' + (state.hospGroupFilter === 'all' ? ' active' : '') + '" data-action="filter-hosp-group" data-group="all">全部路径资源（' + allHosps.length + '）</button>' +
+        groups.map(function (g) {
+          var c = allHosps.filter(function (h) { return h.modalityGroup === g.key }).length
+          return '<button type="button" class="loop-step-pill' + (state.hospGroupFilter === g.key ? ' active' : '') + '" data-action="filter-hosp-group" data-group="' + esc(g.key) + '">' + esc(g.shortLabel) + '（' + c + '）</button>'
+        }).join('') +
+      '</div>'
+
+      var hospCards = filteredHosps.map(function (h, idx) {
+        var isTop = idx === 0
+        var gInfo = groupInfoOf(h.modalityGroup)
+        return '<div class="er-hosp-card' + (isTop ? ' top-choice' : '') + '" draggable="true" data-er-hosp-id="' + esc(h.id) + '">' +
+          (isTop ? '<span class="er-heart-badge">🏠❤️ 首选送医</span>' : '<span class="er-heart-badge" style="background:var(--accent-soft);border-color:var(--line-strong);color:var(--accent-deep);">顺位 #' + (idx + 1) + '</span>') +
+          '<div><span class="tag">' + esc(gInfo.shortLabel) + '</span></div>' +
+          '<strong>' + esc(h.name) + '</strong>' +
+          '<div class="er-hosp-meta">' +
+            '<div>科室：' + esc(h.dept || '—') + '</div>' +
+            '<div>医生/团队：' + esc(h.doctor || '值班团队') + '</div>' +
+            '<div>急诊电话：<b>' + esc(h.phone || '120') + '</b></div>' +
+            '<div>位置车程：' + esc(h.address || '—') + '</div>' +
+            '<div>绿色通道：' + esc(h.greenChannel || '—') + '</div>' +
+          '</div>' +
+          '<div class="er-cap-list">' +
+            (h.capabilityVerified ? '<span class="tag ok">✅ 已通过救治能力核查门禁</span>' : '<span class="tag danger">⚠️ 未完成救治能力核查</span>') +
+            (h.capabilities || []).map(function (cap) { return '<span class="tag">' + esc(cap) + '</span>' }).join('') +
+          '</div>' +
+          (h.note ? '<small>' + esc(h.note) + '</small>' : '') +
+          '<div class="er-hosp-actions">' +
+            (!isTop ? '<button type="button" class="btn-mini" data-action="set-top-er-hosp" data-id="' + esc(h.id) + '">❤️ 设为首选</button>' : '') +
+            '<button type="button" class="btn-mini" data-action="move-er-hosp" data-dir="up" data-id="' + esc(h.id) + '">↑</button>' +
+            '<button type="button" class="btn-mini" data-action="move-er-hosp" data-dir="down" data-id="' + esc(h.id) + '">↓</button>' +
+            '<button type="button" class="btn-mini" data-action="edit-er-hosp" data-id="' + esc(h.id) + '">编辑</button>' +
+            '<button type="button" class="btn-mini" data-action="del-er-hosp" data-id="' + esc(h.id) + '">删除</button>' +
+          '</div>' +
+        '</div>'
+      }).join('')
+
       return '<section class="card">' +
-        '<div class="card-head"><div><h2>就诊医院、急诊通道与居家护理站台账</h2><p>记录主诊肿瘤科、胃肠外科、消化内镜中心、安宁居家团队与就近 24h 急诊</p></div>' +
-        '<button type="button" class="btn-primary" data-action="add-hospital">＋ 登记就诊医院</button></div>' +
-        '<ul class="list">' + (hs.map(function (h) {
-          return '<li><div><strong>' + esc(h.name) + '</strong><small>' + esc(h.dept || '') + (h.contact ? ' · ' + esc(h.contact) : '') + '</small></div></li>'
-        }).join('') || '<li class="muted">暂无医院记录</li>') + '</ul>' +
+        '<div class="card-head"><div><h2>应急医院和医生（TOP 1–3 路径关联资源 · 可拖拽调序 · CRUD 存 SQLite）</h2><p>不同干预路径（胃肠外科手术 / 内镜 SEMS 支架 / PEG-J 与 TPN / 姑息支持安宁）对应不同的医院与专家团队；支持鼠标拖拽卡片调整送医顺位，排第 1 位自动亮起 🏠❤️ 首选送医</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-er-hosp">＋ 新增应急医院和医生</button></div>' +
+        filterPills +
+        '<div class="er-hosp-grid">' + (hospCards || '<p class="muted">当前分组暂无医院记录，请点击右上角「＋ 新增应急医院和医生」添加</p>') + '</div>' +
       '</section>'
     }
 
@@ -1071,6 +1393,98 @@
     '</section>'
   }
 
+  function renderErHandoffModal(prof) {
+    if (!state.erModalOpen) return ''
+    var drains = filterPublicRecords(prof.decompressionDrainLogs)
+    var latestDrain = drains[drains.length - 1]
+    var sems = filterPublicRecords(prof.semsStentPatencyLogs)
+    var latestSems = sems[sems.length - 1]
+    var sym = filterPublicRecords(prof.bowelSymptomLogs).slice(-1)[0]
+    var rfStatus = classifyMboRedFlag(sym)
+    var scores = computeMboScores(defaultScoreInputs(prof))
+    var topHosp = getEmergencyHospitals(prof)[0]
+    var pain = getLatestVal(prof, 'ABDOMINAL_PAIN_NRS')
+    var vomit = getLatestVal(prof, 'VOMITING_DAILY_COUNT')
+    var ngMl = getLatestVal(prof, 'NG_PEG_DRAINAGE_ML')
+
+    return '<div class="er-modal-mask" id="er-modal-mask">' +
+      '<div class="er-modal" role="dialog" aria-modal="true" aria-label="急诊医生 30 秒接手卡">' +
+        '<div class="er-modal-head">' +
+          '<h2>🚑 急诊医生 30 秒接手卡（恶性肠梗阻 MBO / 绞窄 / 穿孔预警）</h2>' +
+          '<button type="button" class="icon-btn" data-action="close-er-card" aria-label="关闭">✕</button>' +
+        '</div>' +
+        '<div class="er-modal-body">' +
+          '<div class="er-modal-box"><strong>1. 患者与梗阻定位原话：</strong>' + esc(prof.name) + (prof.ageYears ? '（' + prof.ageYears + '岁）' : '') + ' · ' + esc(prof.primaryTumorVerbatim || prof.tag || '未登记') + '；梗阻部位：' + esc(prof.mboSubtypeVerbatim || '待核') + '</div>' +
+          '<div class="er-modal-grid">' +
+            '<div class="er-modal-box"><strong>2. 当前减压 / SEMS 支架状态：</strong><br>管路：' + esc(latestDrain ? (latestDrain.drainRoute + ' · ' + (latestDrain.ngPegDrainageMl != null ? latestDrain.ngPegDrainageMl + ' mL/天' : '—')) : '无留置减压管') + '<br>结肠支架：' + esc(latestSems ? (latestSems.anatomicalSiteVerbatim + ' ' + (latestSems.stentSpecVerbatim || '')) : '无') + '</div>' +
+            '<div class="er-modal-box"><strong>3. 绞窄红旗与客观体征：</strong><br>' + esc(rfStatus.why) + '<br>腹痛 NRS：<b>' + (pain != null ? pain : '—') + '</b> · 日呕吐：<b>' + (vomit != null ? vomit + ' 次' : '—') + '</b> · NG/PEG：<b>' + (ngMl != null ? ngMl + ' mL/d' : '—') + '</b></div>' +
+            '<div class="er-modal-box"><strong>4. 同源评分算术对照：</strong><br>红旗要素命中：<b>' + scores.redflagCount + ' / 5 项</b>（' + esc(scores.redflagHits.join('、') || '无') + '）<br>症状负荷：<b>' + scores.symptomBurden + ' / 21</b> · 进食：' + esc(scores.dietLabel) + '</div>' +
+            '<div class="er-modal-box"><strong>5. 🏠❤️ 首选接手医院与医生：</strong><br>' + (topHosp ? (esc(topHosp.name) + '（' + esc(topHosp.dept) + '）<br>专家：' + esc(topHosp.doctor) + ' · 电话：<b>' + esc(topHosp.phone) + '</b><br>通道：' + esc(topHosp.greenChannel)) : '未设置应急医院') + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="er-modal-foot">' +
+          '<button type="button" class="btn-ghost" data-action="go-sub" data-to="records" data-sub="hospitals">切换/管理应急医院</button>' +
+          '<button type="button" class="btn-primary" data-action="close-er-card">已了解，关闭</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  }
+
+  function openErHospitalDialog(prof, existing) {
+    var groups = modalityGroups()
+    var curGroup = (existing && existing.modalityGroup) || (state.hospGroupFilter !== 'all' ? state.hospGroupFilter : 'surgery')
+    var gOptions = groups.map(function (g) {
+      return '<option value="' + esc(g.key) + '"' + (g.key === curGroup ? ' selected' : '') + '>' + esc(g.label) + '</option>'
+    }).join('')
+    var gPrompt = groupInfoOf(curGroup).gatePrompt
+
+    openDialog(existing ? '编辑应急医院和医生' : '新增应急医院和医生（TOP 1-3 送医卡）',
+      '<label class="fld"><span>关联干预路径/救治组 *</span><select name="modalityGroup" id="er-hosp-group-sel">' + gOptions + '</select></label>' +
+      '<label class="fld"><span>医院名称 *</span><input name="name" required value="' + esc(existing ? existing.name : '') + '" placeholder="如：华东示范肿瘤医院"></label>' +
+      '<label class="fld"><span>接诊科室 *</span><input name="dept" required value="' + esc(existing ? existing.dept : '') + '" placeholder="如：胃肠外科急诊 / 消化内镜中心 / 肿瘤姑息科"></label>' +
+      '<label class="fld"><span>主诊/值班医生团队</span><input name="doctor" value="' + esc(existing ? existing.doctor : '') + '" placeholder="如：林主任（MBO 姑息与营养团队）"></label>' +
+      '<label class="fld"><span>24小时急诊/科室电话 *</span><input name="phone" required value="' + esc(existing ? existing.phone : '') + '" placeholder="如：021-6000-1120"></label>' +
+      '<label class="fld"><span>位置与车程</span><input name="address" value="' + esc(existing ? existing.address : '') + '" placeholder="如：急诊楼 1 楼（距家 20 分钟）"></label>' +
+      '<label class="fld"><span>绿色通道说明</span><input name="greenChannel" value="' + esc(existing ? existing.greenChannel : '') + '" placeholder="如：24h 急腹症手术 / 急诊 SEMS 支架通道"></label>' +
+      '<label class="fld"><span>备忘说明</span><input name="note" value="' + esc(existing ? existing.note : '') + '" placeholder="如：原支架置入团队所在院区"></label>' +
+      '<div class="er-cap-gate">' +
+        '<strong>🔒 防送错医院救治能力强制打勾门禁</strong>' +
+        '<label class="er-cap-check"><input type="checkbox" name="capabilityVerified" value="1"' + (existing && existing.capabilityVerified ? ' checked' : '') + '><span id="er-gate-prompt-text">' + esc(gPrompt) + '</span></label>' +
+      '</div>',
+      function (v) {
+        if (v.capabilityVerified !== '1') {
+          showToast('🔒 未通过防送错门禁：请先勾选确认该院具备对应路径救治能力！')
+          return false
+        }
+        var list = getEmergencyHospitals(prof).slice()
+        var rec = {
+          id: existing ? existing.id : ('hosp-' + Date.now().toString(36)),
+          rank: existing ? existing.rank : (list.length + 1),
+          modalityGroup: v.modalityGroup || 'surgery',
+          name: v.name.trim(),
+          dept: v.dept.trim(),
+          doctor: (v.doctor || '').trim(),
+          phone: v.phone.trim(),
+          address: (v.address || '').trim(),
+          greenChannel: (v.greenChannel || '').trim(),
+          capabilities: existing && Array.isArray(existing.capabilities) ? existing.capabilities : [groupInfoOf(v.modalityGroup).shortLabel + ' 专项救治能力已核'],
+          capabilityVerified: true,
+          note: (v.note || '').trim()
+        }
+        if (existing) {
+          list = list.map(function (x) { return x.id === existing.id ? rec : x })
+        } else {
+          list.push(rec)
+        }
+        persistEmergencyHospitals(prof, list)
+      })
+    var sel = $('#er-hosp-group-sel')
+    if (sel) sel.onchange = function () {
+      var p = $('#er-gate-prompt-text')
+      if (p) p.textContent = groupInfoOf(sel.value).gatePrompt
+    }
+  }
+
   function openDialog(title, bodyHtml, onSubmit) {
     var dlg = $('#dialog'), t = $('#dialog-title'), b = $('#dialog-body'), form = $('#dialog-form')
     if (!dlg || !form) return
@@ -1081,7 +1495,7 @@
       var fd = new FormData(form)
       var obj = {}
       fd.forEach(function (v, k) { obj[k] = v })
-      onSubmit(obj)
+      if (onSubmit(obj) === false) return
       dlg.close()
     }
     dlg.showModal()
@@ -1131,6 +1545,143 @@
     if (act === 'go-page') {
       var to = el.getAttribute('data-to')
       if (to) { state.page = to; render() }
+      return
+    }
+    if (act === 'go-sub') {
+      var gTo = el.getAttribute('data-to'), gSub = el.getAttribute('data-sub')
+      state.erModalOpen = false
+      if (gTo) state.page = gTo
+      if (gTo && gSub) state.sub[gTo] = gSub
+      render()
+      return
+    }
+    if (act === 'open-er-card') { state.erModalOpen = true; render(); return }
+    if (act === 'close-er-card') { state.erModalOpen = false; render(); return }
+    if (act === 'select-modality') {
+      state.selectedModality = el.getAttribute('data-modality') || 'NG_PEG'
+      render()
+      return
+    }
+    if (act === 'jump-hosp-group') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      state.page = 'records'
+      state.sub.records = 'hospitals'
+      render()
+      return
+    }
+    if (act === 'filter-hosp-group') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      render()
+      return
+    }
+    if (act === 'add-er-hosp') { openErHospitalDialog(prof, null); return }
+    if (act === 'edit-er-hosp') {
+      var eid = el.getAttribute('data-id')
+      var foundH = getEmergencyHospitals(prof).filter(function (x) { return x.id === eid })[0] || null
+      if (foundH) openErHospitalDialog(prof, foundH)
+      return
+    }
+    if (act === 'del-er-hosp') {
+      var did = el.getAttribute('data-id')
+      persistEmergencyHospitals(prof, getEmergencyHospitals(prof).filter(function (x) { return x.id !== did }))
+      return
+    }
+    if (act === 'set-top-er-hosp') {
+      var tid = el.getAttribute('data-id')
+      var curList = getEmergencyHospitals(prof).slice()
+      var idxT = -1
+      for (var ti = 0; ti < curList.length; ti++) if (curList[ti].id === tid) idxT = ti
+      if (idxT > 0) {
+        var picked = curList.splice(idxT, 1)[0]
+        curList.unshift(picked)
+        persistEmergencyHospitals(prof, curList)
+      }
+      return
+    }
+    if (act === 'move-er-hosp') {
+      var mid = el.getAttribute('data-id'), dir = el.getAttribute('data-dir')
+      var mList = getEmergencyHospitals(prof).slice()
+      var mIdx = -1
+      for (var mi = 0; mi < mList.length; mi++) if (mList[mi].id === mid) mIdx = mi
+      if (mIdx >= 0) {
+        var targetIdx = dir === 'up' ? mIdx - 1 : mIdx + 1
+        if (targetIdx >= 0 && targetIdx < mList.length) {
+          var tmp = mList[mIdx]
+          mList[mIdx] = mList[targetIdx]
+          mList[targetIdx] = tmp
+          persistEmergencyHospitals(prof, mList)
+        }
+      }
+      return
+    }
+    if (act === 'set-score-mode') {
+      state.scoreMode = el.getAttribute('data-mode') || 'manual'
+      render()
+      return
+    }
+    if (act === 'parse-voice-score') {
+      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || ''
+      if (!vtxt.trim()) { showToast('请先输入或粘贴语音识别文本'); return }
+      state.scoreDraft = parseVoiceToScoreInputs(vtxt, state.scoreDraft || defaultScoreInputs(prof))
+      render()
+      showToast('已识别语音指标并填入下方表单，请点击「保存并评分」入库')
+      return
+    }
+    if (act === 'save-unified-score') {
+      var formEl = $('#unified-score-form')
+      if (!formEl) return
+      var fd = new FormData(formEl)
+      var inp = {
+        date: fd.get('date') || today,
+        abdominalPainNrs: Number(fd.get('abdominalPainNrs')),
+        vomitingDailyCount: Number(fd.get('vomitingDailyCount')),
+        bowelTransitFlatusGrade: Number(fd.get('bowelTransitFlatusGrade')),
+        vomitingDistensionGrade: Number(fd.get('vomitingDistensionGrade')),
+        oralDietStepGrade: Number(fd.get('oralDietStepGrade')),
+        bodyTempC: Number(fd.get('bodyTempC')),
+        peritonealSignFlag: fd.get('peritonealSignFlag') === '1',
+        fecaloidVomitFlag: fd.get('fecaloidVomitFlag') === '1',
+        sourceMode: state.scoreMode
+      }
+      prof.scoreInputs = inp
+      state.scoreDraft = inp
+      var labsToSave = [
+        { metricKey: 'ABDOMINAL_PAIN_NRS', value: inp.abdominalPainNrs, unit: '分' },
+        { metricKey: 'VOMITING_DAILY_COUNT', value: inp.vomitingDailyCount, unit: '次/天' },
+        { metricKey: 'BOWEL_TRANSIT_FLATUS_GRADE', value: inp.bowelTransitFlatusGrade, unit: '级' },
+        { metricKey: 'VOMITING_DISTENSION_GRADE', value: inp.vomitingDistensionGrade, unit: '级' },
+        { metricKey: 'ORAL_DIET_STEP_GRADE', value: inp.oralDietStepGrade, unit: '级' },
+        { metricKey: 'BODY_TEMP_C', value: inp.bodyTempC, unit: '℃' }
+      ]
+      labsToSave.forEach(function (item) {
+        if (!isFinite(item.value)) return
+        prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者/照护者自录' }])
+      })
+      var symRec = {
+        loggedOn: inp.date,
+        bowelTransitFlatusGrade: inp.bowelTransitFlatusGrade,
+        vomitingDistensionGrade: inp.vomitingDistensionGrade,
+        vomitingDailyCount: inp.vomitingDailyCount,
+        abdominalPainNrs: inp.abdominalPainNrs,
+        bodyTempC: inp.bodyTempC,
+        peritonealSignFlag: inp.peritonealSignFlag,
+        fecaloidVomitFlag: inp.fecaloidVomitFlag,
+        redflagActionVerbatim: '同源评分同步写入'
+      }
+      prof.bowelSymptomLogs = (prof.bowelSymptomLogs || []).concat([symRec])
+      render()
+      if (window.MBO_LIVE_API) {
+        fetch((window.MBO_API_BASE || '') + '/api/records', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ kind: 'unified_score', profileKey: prof.id, payload: { inputs: inp, labsToSave: labsToSave, bowelSymptomLog: symRec } })
+        }).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status)
+          showToast('已保存并完成 3 项同源评分（写入 SQLite）')
+        }).catch(function () { showToast('已保存并更新评分（当前演示态）') })
+      } else {
+        showToast('已保存并完成 3 项同源评分')
+      }
       return
     }
     if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
@@ -1480,6 +2031,7 @@
       else if (state.page === 'trials') main.innerHTML = renderTrials(prof, curSub)
       else if (state.page === 'records') main.innerHTML = renderRecords(prof, curSub)
       else if (state.page === 'visits') main.innerHTML = renderVisits(prof, curSub)
+      if (state.erModalOpen) main.innerHTML += renderErHandoffModal(prof)
     }
   }
 
@@ -1523,6 +2075,7 @@
           ? prof.dashKeys.slice()
           : ['BOWEL_TRANSIT_FLATUS_GRADE', 'VOMITING_DISTENSION_GRADE', 'ORAL_DIET_STEP_GRADE', 'NG_PEG_DRAINAGE_ML']
         state.pinnedPoint = null
+        state.scoreDraft = null
         render()
       } else if (t.id === 'chart-range') {
         state.range = t.value; render()
@@ -1541,6 +2094,38 @@
 
     document.addEventListener('input', function (ev) {
       if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+    })
+
+    document.addEventListener('dragstart', function (ev) {
+      var card = ev.target.closest('.er-hosp-card[data-er-hosp-id]')
+      if (!card) return
+      state.dragHospId = card.getAttribute('data-er-hosp-id')
+      if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move'
+    })
+    document.addEventListener('dragover', function (ev) {
+      var card = ev.target.closest('.er-hosp-card[data-er-hosp-id]')
+      if (card) ev.preventDefault()
+    })
+    document.addEventListener('drop', function (ev) {
+      var card = ev.target.closest('.er-hosp-card[data-er-hosp-id]')
+      if (!card || !state.dragHospId) return
+      ev.preventDefault()
+      var targetId = card.getAttribute('data-er-hosp-id')
+      if (targetId && targetId !== state.dragHospId) {
+        var prof = currentProfile()
+        var list = getEmergencyHospitals(prof).slice()
+        var fromIdx = -1, toIdx = -1
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === state.dragHospId) fromIdx = i
+          if (list[i].id === targetId) toIdx = i
+        }
+        if (fromIdx >= 0 && toIdx >= 0) {
+          var moved = list.splice(fromIdx, 1)[0]
+          list.splice(toIdx, 0, moved)
+          persistEmergencyHospitals(prof, list)
+        }
+      }
+      state.dragHospId = null
     })
 
     if ($('#btn-theme')) $('#btn-theme').onclick = function () {

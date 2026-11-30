@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openStore, closeStore, seedDemoData, readBootstrap, createSubject, deleteSubject, addRecord, saveHospital } from '../lib/db.mjs'
+import { openStore, closeStore, seedDemoData, readBootstrap, readSubject, createSubject, deleteSubject, addRecord, saveHospital } from '../lib/db.mjs'
 
 test('SQLite 演示播种、建档、新增恶性肠梗阻六大场景记录与删档闭环', () => {
   const db = openStore(':memory:')
@@ -43,6 +43,64 @@ test('SQLite 演示播种、建档、新增恶性肠梗阻六大场景记录与�
     assert.equal(addRecord(db, { kind: 'imaging_ct', profileKey: created.profileKey, payload: { examKind: '腹部增强 CT', ctBowelDilationMm: 38, findingVerbatim: '小肠扩张伴液平，未见游离气体。' } }).ok, true)
     assert.equal(addRecord(db, { kind: 'care_goal', profileKey: created.profileKey, payload: { questionVerbatim: '是否可评估换用长效缓释奥曲肽？' } }).ok, true)
     assert.equal(saveHospital(db, { profileKey: created.profileKey, name: '示范肿瘤医院', dept: '肿瘤姑息支持科 / 急诊科' }).ok, true)
+
+    assert.equal(addRecord(db, {
+      kind: 'emergency_hospitals',
+      profileKey: created.profileKey,
+      payload: {
+        list: [
+          {
+            id: 'hosp-test-1',
+            rank: 1,
+            modalityGroup: 'surgery',
+            name: '示范急诊外科中心',
+            dept: '胃肠外科急诊',
+            doctor: '王主任',
+            phone: '010-8000-1120',
+            capabilityVerified: true,
+          },
+        ],
+      },
+    }).ok, true)
+
+    assert.equal(addRecord(db, {
+      kind: 'unified_score',
+      profileKey: created.profileKey,
+      payload: {
+        inputs: {
+          date: '2026-11-30',
+          abdominalPainNrs: 6,
+          vomitingDailyCount: 2,
+          bowelTransitFlatusGrade: 1,
+          vomitingDistensionGrade: 2,
+          oralDietStepGrade: 1,
+          bodyTempC: 37.4,
+          peritonealSignFlag: false,
+          fecaloidVomitFlag: false,
+          sourceMode: 'manual',
+        },
+        labsToSave: [
+          { metricKey: 'ABDOMINAL_PAIN_NRS', value: 6, unit: '分' },
+          { metricKey: 'VOMITING_DAILY_COUNT', value: 2, unit: '次/天' },
+          { metricKey: 'BOWEL_TRANSIT_FLATUS_GRADE', value: 1, unit: '级' },
+        ],
+        bowelSymptomLog: {
+          bowelTransitFlatusGrade: 1,
+          vomitingDistensionGrade: 2,
+          vomitingDailyCount: 2,
+          abdominalPainNrs: 6,
+          bodyTempC: 37.4,
+          peritonealSignFlag: false,
+          fecaloidVomitFlag: false,
+        },
+      },
+    }).ok, true)
+
+    const reread = readSubject(db, created.profileKey)
+    assert.equal(reread.emergencyHospitals.length, 1)
+    assert.equal(reread.emergencyHospitals[0].modalityGroup, 'surgery')
+    assert.equal(reread.scoreInputs.abdominalPainNrs, 6)
+    assert.ok(reread.labs.some((l) => l.metricKey === 'ABDOMINAL_PAIN_NRS' && l.value === 6))
 
     const del = deleteSubject(db, created.profileKey)
     assert.equal(del.ok, true)
